@@ -80,6 +80,26 @@ See which way you are heading without looking at the map. The compass slides as 
 
 It uses the GPS heading, so it starts once you drive faster than about 5 km/h and keeps the last heading, dimmed, while you are stopped. Turn it off in Settings > Look. It is new and has only been tested in an emulator so far.
 
+## PM2.5 dust where you are
+
+![PM2.5 at 22 with a green dot under the date, and the message with the station name after a tap. Below: the same number in the Real sky and Centre dial themes](docs/pm25.webp)
+
+See the dust level at a glance, next to the time or the weather.
+
+- In Thailand it comes from the nearest official [Air4Thai](https://air4thai.pcd.go.th) station within 30 km. Tap the number to see which one and how far away it is.
+- Elsewhere, or when no station answers, it is an estimate from [Open-Meteo](https://open-meteo.com), which often reads lower than a real station.
+- It is the average of the last 24 hours in µg/m³, so it can differ from apps that show the last hour.
+
+| Dot | PM2.5 | Level in the Thai index |
+|---|---|---|
+| 🔵 Blue | up to 15 | Very good |
+| 🟢 Green | up to 25 | Good |
+| 🟡 Yellow | up to 37.5 | Moderate |
+| 🟠 Orange | up to 75 | Starts to affect health |
+| 🔴 Red | above 75 | Affects health |
+
+The Map first and Minimal themes show it only in Settings > Map and weather, where you can also turn it off.
+
 ## Light, dark, and your own background
 
 ![Different backgrounds in light and dark mode](docs/backgrounds.gif)
@@ -96,7 +116,6 @@ The metal icons were drawn for CarOps. If you prefer plain lines, switch in Sett
 - **Music from any app**, such as Spotify or YouTube Music, with cover art, volume and mute.
 - **Your apps** in a bar you arrange yourself, with large buttons. The map and music cards can use any app too.
 - **Weather** for where you are.
-- **PM2.5 dust**, from the nearest official station in Thailand and from a model elsewhere. Tap it to see the station.
 - **Brightness, glass and car settings** one tap away in Shortcuts.
 - **Updates from GitHub**, offered on their own only while parked, or whenever you open them from Shortcuts. Skip one for 24 hours if it is a bad time.
 - **English and Thai**, following the unit's language.
