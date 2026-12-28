@@ -1,7 +1,10 @@
-Car models, all CC BY 4.0 (creativecommons.org/licenses/by/4.0). Changes: rendered to pictures, repainted, new materials and lamps, badges and number plates removed or left blank.
+Car models by others, all CC BY 4.0 (creativecommons.org/licenses/by/4.0). Changes: rendered to pictures, repainted, new materials and lamps, badges and number plates removed or left blank.
 
 "Honda civic" by Aldios
 https://sketchfab.com/3d-models/honda-civic-ff844e296f214e709c0d0691d031c68b
+
+"Honda City RS" by 3DHA (howtodrwcars)
+https://sketchfab.com/3d-models/honda-city-rs-1d5a7dc0b3674e779bf88afdd2f4fd46
 
 "Mazda CX-5" by tnnv
 https://sketchfab.com/3d-models/mazda-cx-5-0ca0354c7b2a41bbb84c835ff046e8e5
@@ -14,6 +17,8 @@ https://sketchfab.com/3d-models/free-honda-e-detailed-interior-2021-814cf3f8cfd6
 
 "Afsona - Modern Electric Vehicle - Hyper Car" by gbarzu
 https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1
+
+HR-V, Corolla Cross and Yaris Cross: modelled for CarOps in Blender.
 
 Road surface: Clean Asphalt, Poly Haven, CC0
 Reflections on the cars: Narrow Moonlit Road, Poly Haven, CC0

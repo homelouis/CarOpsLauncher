@@ -29,7 +29,8 @@ The My road theme shows your car from behind, on a road that follows your real d
 - It moves with your speed and stops when you stop.
 - It bends with the steering wheel on cars that share the angle (see car data below), and with your GPS heading on the others.
 - It is dry, wet, rainy, stormy or foggy like the weather outside, and the sun and light follow the clock.
-- Choose one of five cars and five colours, and the night sky.
+- Choose one of nine cars: Honda Civic, City or HR-V, Toyota Corolla Cross or Yaris Cross, an SUV, a pickup, an electric car or a sports car. Each comes in five colours.
+- Choose the night sky too.
 
 Set the movement to full, gentle or off.
 

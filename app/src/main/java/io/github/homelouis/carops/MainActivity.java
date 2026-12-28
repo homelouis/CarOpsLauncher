@@ -1689,12 +1689,17 @@ public class MainActivity extends Activity {
     private void roadSettings(LinearLayout c) {
         LinearLayout list = box(true);
         c.addView(scroll(list), size(-1, 0, 1));
-        String[] names = {"Civic", "SUV", Lang.t("กระบะ", "Pickup"), Lang.t("รถไฟฟ้า", "Electric"), Lang.t("สปอร์ต", "Sports")};
+        String[] names = {"Civic", "City", "HR-V", "Corolla Cross", "Yaris Cross", "SUV", Lang.t("กระบะ", "Pickup"), Lang.t("รถไฟฟ้า", "Electric"), Lang.t("สปอร์ต", "Sports")};
         String[] colours = {"grey", "white", "black", "red", "blue"}, said = {Lang.t("เทา", "Grey"), Lang.t("ขาว", "White"), Lang.t("ดำ", "Black"), Lang.t("แดง", "Red"), Lang.t("น้ำเงิน", "Blue")};
         int[] paint = {0xFF7D848B, 0xFFEEF0F1, 0xFF15181B, 0xFFA3141C, 0xFF1D4F9E};
         String car = prefs.getString("car", "civic"), colour = prefs.getString("carColour", "grey");
-        LinearLayout line = box(false);
+        LinearLayout line = null;
         for (int i = 0; i < names.length; i++) {
+            if (i % 5 == 0) {
+                if (i > 0) gap(list, 12);
+                line = box(false);
+                list.addView(line, size(-1, 132, 0));
+            }
             String id = LiveView.CARS.get(i);
             boolean on = id.equals(car);
             LinearLayout chip = box(true);
@@ -1709,10 +1714,13 @@ public class MainActivity extends Activity {
             press(chip, on ? look.accent : look.soft, 24, v -> set("car", id));
             chip.setSelected(on);
             chip.setContentDescription(names[i]);
-            if (i > 0) gap(line, 12);
+            if (i % 5 > 0) gap(line, 12);
             line.addView(chip, size(0, -1, 1));
         }
-        list.addView(line, size(-1, 140, 0));
+        for (int i = names.length; i % 5 > 0; i++) { // Keeps the last row's cars as wide as the others.
+            gap(line, 12);
+            line.addView(new Space(this), size(0, 1, 1));
+        }
         gap(list, 12);
         LinearLayout paints = box(false);
         paints.setGravity(Gravity.CENTER_VERTICAL);

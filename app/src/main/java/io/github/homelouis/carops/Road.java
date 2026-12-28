@@ -45,7 +45,8 @@ final class Road {
      * How far the car's back moves between two neighbouring pictures of it, in the order of LiveView.CARS: nothing above the first line,
      * all of it below the second. Lines and distance in pixels of a 780x600 picture, measured from the pictures.
      */
-    private static final float[][] TURNED = {{150, 270, 12}, {-150, 270, 12.5f}, {110, 200, 16.5f}, {60, 300, 10}, {230, 400, 13.5f}};
+    private static final float[][] TURNED = {{150, 270, 12}, {80, 270, 12}, {40, 280, 12}, {-100, 300, 12.5f}, {-100, 290, 12},
+            {-150, 270, 12.5f}, {110, 200, 16.5f}, {60, 300, 10}, {230, 400, 13.5f}};
 
     /** Something standing or driving beside us, drawn far to near. */
     private static final class Thing {
