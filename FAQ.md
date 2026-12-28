@@ -135,6 +135,13 @@ CarOps counts its own trip B. While trip B shows, press and hold the speedometer
 
 A tap shows the next item. Press and hold to open the list. If an item is nearly due, the strip goes back to it after 10 seconds.
 
+### Where does the PM2.5 number come from?
+
+- In and near Thailand: the closest Pollution Control Department (Air4Thai) station within 30 km that reported in the last 3 hours. It is the 24-hour average, so it changes slowly and can differ from apps that show the last hour. Tap the number to see the station and its distance.
+- Elsewhere, or when no station answers: an estimate from Open-Meteo's model. It often reads lower than a real station.
+- The colours follow the Thai index: up to 15 blue, 25 green, 37.5 yellow, 75 orange, above that red.
+- The Map first and Minimal themes have no clock or weather card, so the number shows only in Settings > Map and weather (ตั้งค่า > แผนที่และอากาศ), where it can also be turned off.
+
 ### The weather is missing
 
 It needs internet and a location. Check that the unit is online and that Settings > Map and weather > Show weather is on.
@@ -217,7 +224,7 @@ No. It is a normal app. The factory home screen stays installed.
 
 ### What does it send out?
 
-The approximate location to Open-Meteo for the weather (can be turned off), and update checks to GitHub. No usage statistics. Google Maps and music apps follow their own rules.
+The approximate location to Open-Meteo for the weather and, where no Air4Thai station is near, dust (both can be turned off), and update checks to GitHub. No usage statistics. Google Maps and music apps follow their own rules.
 
 ### Should USB debugging stay on?
 

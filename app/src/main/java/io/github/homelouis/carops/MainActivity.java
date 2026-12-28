@@ -133,8 +133,8 @@ public class MainActivity extends Activity {
     private Bitmap photo;
 
     // Live parts of the current screen; null when that screen is not showing.
-    private boolean dateLine, dateShort, monthShort, dateWeather;
-    private TextView clock, date, song, artist, volume, heading, wxTemp, wxText, wxRange;
+    private boolean dateLine, dateShort, monthShort, dateWeather, dateDust;
+    private TextView clock, date, song, artist, volume, heading, wxTemp, wxText, wxRange, wxDust;
     private ImageView art, play, mute, arrow, wxIcon;
     private Bar songBar, volumeBar;
     private int playInk = 0xFF07243C;
@@ -382,7 +382,7 @@ public class MainActivity extends Activity {
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(look.dark ? 0xFF17191C : 0xFFFBFCFD)); // Shows behind the top bar.
         getWindow().getInsetsController().setSystemBarsAppearance(look.dark ? 0 : 8 | 16, 8 | 16); // Dark icons on a light screen.
         root.removeAllViews();
-        clock = date = song = artist = volume = heading = wxTemp = wxText = wxRange = null;
+        clock = date = song = artist = volume = heading = wxTemp = wxText = wxRange = wxDust = null;
         art = play = mute = arrow = wxIcon = null;
         songBar = volumeBar = null;
         gauge = null;
@@ -629,15 +629,17 @@ public class MainActivity extends Activity {
         backdrop.applyGlass(time, 30, 0);
         clock = text("", 84, look.ink, false);
         dateLine = dateWeather = monthShort = false;
+        dateDust = !prefs.getBoolean("wx", true);
         date = text("", 21, look.ink, false);
         date.setSingleLine(false);
         date.setGravity(Gravity.END);
+        date.setOnClickListener(v -> tellDust());
         time.addView(clock);
         time.addView(date, size(0, -2, 1));
         top.addView(time, size(0, -1, 1));
         if (prefs.getBoolean("wx", true)) {
             gap(top, 20);
-            top.addView(weatherCard(), size(0, -1, 1));
+            top.addView(weatherCard(412), size(0, -1, 1));
         }
         right.addView(top, size(-1, 0, 128));
         gap(right, 20);
@@ -676,7 +678,7 @@ public class MainActivity extends Activity {
             if (b.part.equals("weather") && !prefs.getBoolean("wx", true)) continue;
             float w = b.w * kx, h = b.h * ky;
             View v = b.part.equals("map") ? mapCard() : b.part.equals("gauge") ? gaugeCard(h, b.bare) : b.part.equals("clock") ? clockCard(w, h, b.bare, theme.has("weather"))
-                    : b.part.equals("weather") ? weatherCard() : b.part.equals("music") ? b.bare ? h > 150 ? musicStage() : musicLine() : musicCard(w, h) : dock(h > 130 ? 2 : 1, b.bare);
+                    : b.part.equals("weather") ? weatherCard(w) : b.part.equals("music") ? b.bare ? h > 150 ? musicStage() : musicLine() : musicCard(w, h) : dock(h > 130 ? 2 : 1, b.bare);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(w), px(h));
             lp.leftMargin = px(b.x(left()) * kx);
             lp.topMargin = px(b.y * ky);
@@ -696,13 +698,15 @@ public class MainActivity extends Activity {
         c.setGravity(bare ? Gravity.CENTER_VERTICAL : Gravity.CENTER);
         c.setPadding(px(bare ? 0 : 24), 0, px(bare ? 0 : 24), 0);
         if (!bare) backdrop.applyGlass(c, 30, 0);
-        clock = text("", bare ? 140 : tall ? 80 : dateLine ? 72 : Math.min(h * .52f, w * .23f), look.ink, bare);
+        clock = text("", bare ? 140 : tall ? 80 : dateLine ? prefs.getBoolean("pm", true) ? 58 : 72 : Math.min(h * .52f, w * .23f), look.ink, bare);
         // The widest time must fit: beside the date it gets two thirds of the card.
         float room = px(w - 48) * (tall || dateLine ? 1 : .62f), wide = clock.getPaint().measureText("08:08");
         if (!bare && wide > room) clock.setTextSize(0, clock.getTextSize() * room / wide);
         date = text("", bare ? 30 : w < 340 && !tall ? 18 : 21, look.ink, false);
         dateWeather = !weather && prefs.getBoolean("wx", true);
+        dateDust = !weather || !prefs.getBoolean("wx", true);
         date.setSingleLine(false);
+        date.setOnClickListener(v -> tellDust());
         if (bare) for (TextView t : new TextView[]{clock, date}) t.setShadowLayer(px(16), 0, px(2), look.shade);
         date.setGravity(bare ? Gravity.START : tall || dateLine ? Gravity.CENTER : Gravity.END);
         if (!bare) clock.setGravity(Gravity.CENTER);
@@ -751,22 +755,26 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    private View weatherCard() {
+    private View weatherCard(float w) {
+        boolean narrow = w < 360;
         LinearLayout card = box(false);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setPadding(px(28), 0, px(24), 0);
+        card.setPadding(px(narrow ? 20 : 28), 0, px(narrow ? 12 : 24), 0);
         backdrop.applyGlass(card, 30, 0);
         wxIcon = icon(R.drawable.ic_cloud, look.ink);
-        card.addView(wxIcon, size(62, 62, 0));
-        gap(card, 20);
+        card.addView(wxIcon, size(narrow ? 54 : 62, narrow ? 54 : 62, 0));
+        gap(card, narrow ? 12 : 20);
         wxTemp = text("", 54, look.ink, false);
         card.addView(wxTemp);
-        gap(card, 20);
+        gap(card, narrow ? 12 : 20);
         LinearLayout words = box(true);
         wxText = text("", 19, look.ink, true);
         wxRange = text("", 19, look.dim, false);
         words.addView(wxText);
         words.addView(wxRange);
+        wxDust = text("", 19, look.ink, false);
+        words.addView(wxDust);
+        card.setOnClickListener(v -> tellDust());
         card.addView(words, size(0, -2, 1));
         return card;
     }
@@ -1384,6 +1392,7 @@ public class MainActivity extends Activity {
                 row(c, Lang.t("แอปแผนที่", "Map app"), mapName(), pill(Lang.t("เลือกแอป", "Choose app"), look.soft, look.ink, v -> { slot = MAP_SLOT; section = "apps"; build(); }), -2, 64);
                 row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอหลังรีสตาร์ทจอรถ", "If off, the map opens full screen after a restart") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"), toggle("embed"), 104, 60);
                 row(c, Lang.t("แสดงอากาศ", "Show weather"), Lang.t("ส่งตำแหน่งโดยประมาณไปที่ Open-Meteo", "Sends your approximate location to Open-Meteo"), toggle("wx"), 104, 60);
+                row(c, Lang.t("แสดงค่าฝุ่น PM2.5", "Show PM2.5 dust"), Dust.known(prefs) ? Dust.value(prefs) + " " + Dust.text(prefs) + ", " + Dust.source(prefs) : Lang.t("เฉลี่ย 24 ชม. จากสถานีวัดของ Air4Thai ที่ใกล้รถที่สุด", "24-hour average from the nearest Air4Thai station"), toggle("pm"), 104, 60);
                 break;
             default:
                 LinearLayout list = box(true);
@@ -2232,7 +2241,8 @@ public class MainActivity extends Activity {
         String day = new SimpleDateFormat("EEEE", Lang.locale()).format(now), number = new SimpleDateFormat(monthShort ? "d MMM" : "d MMMM", Lang.locale()).format(now);
         boolean known = dateWeather && System.currentTimeMillis() - prefs.getLong("wxTime", 0) < Weather.KEEP_MS;
         String air = known ? prefs.getInt("wxTemp", 0) + "° " + Weather.text(prefs.getInt("wxCode", 3)) : "";
-        date.setText(dateLine && dateShort ? day + " " + number + (known ? ", " + prefs.getInt("wxTemp", 0) + "°" : "") : dateLine ? day + Lang.t("ที่ ", ", ") + number + (known ? "\n" + air : "") : day + "\n" + number + (known ? "\n" + air : ""));
+        String line = dateLine && dateShort ? day + " " + number + (known ? ", " + prefs.getInt("wxTemp", 0) + "°" : "") : dateLine ? day + Lang.t("ที่ ", ", ") + number + (known ? "\n" + air : "") : day + "\n" + number + (known ? "\n" + air : "");
+        date.setText(dateDust && Dust.known(prefs) ? TextUtils.concat(line, dateLine && !dateShort && known ? "     " : "\n", dust()) : line);
     }
 
     private void showCar() {
@@ -2273,11 +2283,13 @@ public class MainActivity extends Activity {
         if (compass != null) compass.set(drive.facing, moving);
         arrow.setRotation(moving ? drive.bearing : 0);
         heading.setText(moving ? Lang.t("มุ่งหน้าทิศ", "Heading ") + CompassView.name(drive.bearing) : Lang.t("แตะเพื่อเปิด", "Tap to open"));
-        if (drive.where() != null && !Weather.fresh(prefs, drive.where())) refreshWeather();
+        if (drive.where() != null && (needWeather() || needDust())) refreshWeather();
     }
 
     private void showWeather() {
         if (wxTemp == null) return;
+        wxDust.setVisibility(Dust.known(prefs) ? View.VISIBLE : View.GONE);
+        if (Dust.known(prefs)) wxDust.setText(dust());
         boolean ok = System.currentTimeMillis() - prefs.getLong("wxTime", 0) < Weather.KEEP_MS;
         int code = prefs.getInt("wxCode", 3);
         wxIcon.setImageDrawable(tinted(ok ? Weather.icon(code) : R.drawable.ic_cloud, look.ink));
@@ -2286,17 +2298,33 @@ public class MainActivity extends Activity {
         wxRange.setText(ok ? prefs.getInt("wxMin", 0) + Lang.t("° ถึง ", "° to ") + prefs.getInt("wxMax", 0) + "°" : Lang.t("ต้องมีเน็ตและ GPS", "Needs internet and GPS"));
     }
 
+    /** The dot has the colour of the level, the words stay readable on every background. */
+    private CharSequence dust() {
+        android.text.SpannableString s = new android.text.SpannableString("● PM2.5 " + Dust.value(prefs));
+        s.setSpan(new android.text.style.ForegroundColorSpan(Dust.colour(prefs)), 0, 1, 0);
+        return s;
+    }
+
+    private void tellDust() {
+        if (Dust.known(prefs)) say("PM2.5 " + Dust.value(prefs) + Lang.t(" มคก./ลบ.ม. เฉลี่ย 24 ชม. ", " µg/m³, 24-hour average. ") + Dust.text(prefs) + "\n" + Dust.source(prefs));
+    }
+
     private long lastTry = -60_000;
 
+    private boolean needWeather() { return prefs.getBoolean("wx", true) && !Weather.fresh(prefs, drive.where()); }
+
+    private boolean needDust() { return prefs.getBoolean("pm", true) && !Dust.fresh(prefs, drive.where()); }
+
     private void refreshWeather() {
-        if (fetching || !prefs.getBoolean("wx", true) || drive.where() == null
-                || Weather.fresh(prefs, drive.where())
+        if (fetching || drive.where() == null || !needWeather() && !needDust()
                 || SystemClock.elapsedRealtime() - lastTry < 60_000) { showWeather(); return; }
         fetching = true;
         lastTry = SystemClock.elapsedRealtime();
         android.location.Location at = drive.where();
+        boolean weather = needWeather(), dust = needDust();
         worker.execute(() -> {
-            try { Weather.fetch(prefs, at); } catch (Exception e) { android.util.Log.w("CarOps", "weather", e); }
+            if (weather) try { Weather.fetch(prefs, at); } catch (Exception e) { android.util.Log.w("CarOps", "weather", e); }
+            if (dust) try { Dust.fetch(prefs, at); } catch (Exception e) { android.util.Log.w("CarOps", "dust", e); }
             runOnUiThread(() -> { fetching = false; showWeather(); if (look != null) { showTime(); feed(); } });
         });
     }

@@ -96,6 +96,7 @@ The metal icons were drawn for CarOps. If you prefer plain lines, switch in Sett
 - **Music from any app**, such as Spotify or YouTube Music, with cover art, volume and mute.
 - **Your apps** in a bar you arrange yourself, with large buttons. The map and music cards can use any app too.
 - **Weather** for where you are.
+- **PM2.5 dust**, from the nearest official station in Thailand and from a model elsewhere. Tap it to see the station.
 - **Brightness, glass and car settings** one tap away in Shortcuts.
 - **Updates from GitHub**, offered on their own only while parked, or whenever you open them from Shortcuts. Skip one for 24 hours if it is a bad time.
 - **English and Thai**, following the unit's language.
@@ -134,7 +135,7 @@ Every feature of CarOps is free. If you like it, you can buy the developer a cof
 
 ## Privacy
 
-CarOps sends your approximate location to [Open-Meteo](https://open-meteo.com) for the weather, which you can turn off, and asks GitHub for updates. It collects no usage statistics.
+CarOps sends your approximate location to [Open-Meteo](https://open-meteo.com) for the weather and for dust where no station is near, both of which you can turn off, and asks GitHub for updates. In Thailand it reads the list of stations from [Air4Thai](https://air4thai.pcd.go.th) without sending your location. It collects no usage statistics.
 
 ## For developers
 

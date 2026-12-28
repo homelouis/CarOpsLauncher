@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- air4thai.pcd.go.th does not send the certificate between its own and the root, so Android cannot check it.
+     These are Let's Encrypt's public intermediates YR1 to YR3 (letsencrypt.org/certificates), used for that site only. Good until September 2028. -->
+<network-security-config>
+    <domain-config>
+        <domain includeSubdomains="false">air4thai.pcd.go.th</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/letsencrypt_yr" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>
