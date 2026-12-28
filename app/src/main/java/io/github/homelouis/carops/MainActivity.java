@@ -230,6 +230,8 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         stage.addView(root, new FrameLayout.LayoutParams(-1, -1));
         // Three starts in a row that ended early: the moving background may be what this unit cannot take.
+        // Android 9 leaves parts of the old map around a window that got smaller, so there the card starts with a button. Settings can still turn it on.
+        if (Build.VERSION.SDK_INT < 29 && !prefs.contains("embed")) prefs.edit().putBoolean("embed", false).apply();
         liveFails = !LiveView.supported(this) || prefs.getInt("liveTries", 0) >= 3;
         // The unit's own top bar takes part of the screen, so measure what is really ours.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -273,6 +275,12 @@ public class MainActivity extends Activity {
         }
         if (live != null) { live.onResume(); live.show(homeShown()); }
         dockMapSoon();
+    }
+
+    /** Android 9 has no onTopResumedActivityChanged(). There only one app is resumed, so this means the same. The touch that caused it comes a moment later. */
+    @Override protected void onResume() {
+        super.onResume();
+        if (Build.VERSION.SDK_INT < 29) handler.postDelayed(() -> onTopResumedActivityChanged(true), 100);
     }
 
     /** We are in front again, for example after Back closed the full map. */
@@ -380,7 +388,9 @@ public class MainActivity extends Activity {
         boolean moving = LiveView.SCENES.contains(bg);
         look = new Look(Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), prefs.getInt("glass", 4));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(look.dark ? 0xFF17191C : 0xFFFBFCFD)); // Shows behind the top bar.
-        getWindow().getInsetsController().setSystemBarsAppearance(look.dark ? 0 : 8 | 16, 8 | 16); // Dark icons on a light screen.
+        // Dark icons on a light screen.
+        if (Build.VERSION.SDK_INT >= 30) getWindow().getInsetsController().setSystemBarsAppearance(look.dark ? 0 : 8 | 16, 8 | 16);
+        else getWindow().getDecorView().setSystemUiVisibility(look.dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         root.removeAllViews();
         clock = date = song = artist = volume = heading = wxTemp = wxText = wxRange = wxDust = null;
         art = play = mute = arrow = wxIcon = null;
@@ -2165,7 +2175,7 @@ public class MainActivity extends Activity {
         int task = prefs.getInt("task:" + app, 0);
         if (after - before == 2) {
             prefs.edit().putInt("task:" + app, before + 1).apply();
-            if (page == SPLIT) shrinkMap(before + 1, at, SPLIT); // Android shifts a new window that would exactly cover an older one.
+            if (page == SPLIT || Build.VERSION.SDK_INT < 30) shrinkMap(before + 1, at, page); // Android shifts a new window that would exactly cover an older one.
         } else if (after - before == 1 && task > 0) {
             // It was open already, perhaps in full or in the place of another theme. The first call makes it a window, the second sets its size.
             int on = page;
@@ -2632,7 +2642,7 @@ public class MainActivity extends Activity {
         View knob = new View(this);
         knob.setBackground(round(0xFFFFFFFF, 24));
         f.addView(knob, new FrameLayout.LayoutParams(px(48), px(48), (on ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL));
-        f.setStateDescription(on ? Lang.t("เปิด", "On") : Lang.t("ปิด", "Off"));
+        if (Build.VERSION.SDK_INT >= 30) f.setStateDescription(on ? Lang.t("เปิด", "On") : Lang.t("ปิด", "Off"));
         return f;
     }
 

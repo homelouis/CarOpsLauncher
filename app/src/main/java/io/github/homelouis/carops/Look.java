@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.fonts.Font;
 import android.graphics.fonts.FontFamily;
+import android.os.Build;
 
 import java.io.IOException;
 
@@ -56,6 +57,8 @@ final class Look {
     /** Saira for Latin and digits, Anuphan for Thai. */
     private static Typeface load(Context c, int weight) {
         try {
+            if (Build.VERSION.SDK_INT < 29) // Android 9 cannot join two font files, so its own font shows the Thai.
+                return new Typeface.Builder(c.getAssets(), "saira.ttf").setFontVariationSettings("'wght' " + weight).setWeight(weight).build();
             return new Typeface.CustomFallbackBuilder(family(c, "saira.ttf", weight))
                     .addCustomFallback(family(c, "anuphan.ttf", weight))
                     .setSystemFallback("sans-serif").build();

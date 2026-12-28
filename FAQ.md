@@ -216,7 +216,7 @@ Only some cars share the steering angle, and which way counts up differs. CarOps
 
 ### Does it work on other car screens?
 
-It needs Android 11 or newer (`adb shell getprop ro.build.version.sdk` must say 30 or more, whatever the unit's settings show) and a landscape screen. It has run on one real unit with a 2000x1200 screen. 1024x600, 1280x720, 1280x800, 1920x720 and 1920x1080 were checked in an emulator only. Portrait screens are not ready yet.
+It needs Android 9 or newer (`adb shell getprop ro.build.version.sdk` must say 28 or more, whatever the unit's settings show) and a landscape screen. Android 9 and 10 were checked in an emulator only. They need one restart after installing before apps can open in windows. On Android 9 the map card has an Open map button instead of the map, because parts of the old map can stay on screen there. Settings > Map and weather > Show map in the card turns the map on anyway. Moving backgrounds need OpenGL ES 3; without it the background is plain. It has run on one real unit with a 2000x1200 screen. 1024x600, 1280x720, 1280x800, 1920x720 and 1920x1080 were checked in an emulator only. Portrait screens are not ready yet.
 
 ### Does it need root, or change the unit's software?
 

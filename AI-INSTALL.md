@@ -69,7 +69,7 @@ adb shell getprop ro.product.model
 adb shell wm size
 ```
 
-- **SDK:** must be `30` or higher (Android 11). Below 30, stop: the app cannot be installed. Trust this number, not the version in the unit's settings. Many units show a newer Android than they run.
+- **SDK:** must be `28` or higher (Android 9). Below 28, stop: the app cannot be installed. On 28 and 29 (Android 9 and 10) say that CarOps has only been tried in an emulator there. Trust this number, not the version in the unit's settings. Many units show a newer Android than they run.
 - **Model:** if it looks like a phone, tablet or TV, stop and ask which device is the car screen.
 - **Size:** CarOps is made for landscape. Some units report the size sideways, such as `1200x2000`, so ask the person whether the screen is wider than it is tall. If it is taller, say that the layout is not ready for portrait screens, and continue only if they still want to try.
 - CarOps has run on one real unit with a 2000x1200 screen. For any other screen, say that it may need adjusting and that the original home screen can be restored.
@@ -123,6 +123,8 @@ adb shell cmd package set-home-activity --user 0 io.github.homelouis.carops/.Mai
 adb logcat -b crash -c
 adb shell input keyevent KEYCODE_HOME
 ```
+
+On Android 9 and 10 (SDK 28 and 29) windows only work after a restart, so Maps opens full screen until then. Ask the person to restart the unit the way they normally do, connect again, and then do the check below. On Android 9 the map card shows an Open map button instead of the map. That is intended.
 
 ## 5. Check
 

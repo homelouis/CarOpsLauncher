@@ -17,13 +17,13 @@ Step 'resources' "$bt\aapt2.exe" @('compile', '--dir', "$src\res", '-o', "$out\r
 $now = (Get-Date).ToUniversalTime(); $name = $now.ToString('yyyy.MM.dd.HHmm', [cultureinfo]::InvariantCulture) # Not the Thai calendar: 2569 would hide every later update.
 $code = [string][int][math]::Floor(($now - [datetime]'2020-01-01').TotalMinutes)
 $link = @('link', '-I', $jar, '--manifest', "$src\AndroidManifest.xml", '--java', "$out\gen",
-    '--min-sdk-version', '30', '--target-sdk-version', '34',
+    '--min-sdk-version', '28', '--target-sdk-version', '34',
     '--version-code', $code, '--version-name', $name, '-o', "$out\base.apk")
 Step 'link' "$bt\aapt2.exe" ($link + "$out\res.zip")
 $java = @(Get-ChildItem "$src\java", "$out\gen" -Recurse -Filter *.java | ForEach-Object FullName)
 Step 'java' "$Jdk\bin\javac.exe" (@('-encoding', 'UTF-8', '-nowarn', '-source', '11', '-target', '11', '-classpath', $jar, '-d', "$out\classes") + $java)
 $cls = @(Get-ChildItem "$out\classes" -Recurse -Filter *.class | ForEach-Object FullName)
-Step 'dex' "$bt\d8.bat" (@('--release', '--min-api', '30', '--lib', $jar, '--output', "$out\dex") + $cls)
+Step 'dex' "$bt\d8.bat" (@('--release', '--min-api', '28', '--lib', $jar, '--output', "$out\dex") + $cls)
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::Open("$out\base.apk", 'Update')
 try {
