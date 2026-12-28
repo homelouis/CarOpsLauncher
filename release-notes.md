@@ -1,9 +1,9 @@
 ## ไทย
-- ใหม่: ลงได้บน Android 9 และ 10 แล้ว (เดิมต้อง 11 ขึ้นไป) หลังลงให้รีสตาร์ทจอหนึ่งครั้ง
-- บน Android 9 แผนที่เปิดจากปุ่มเปิดแผนที่ในการ์ด ลองให้โชว์ในการ์ดได้ที่ ตั้งค่า > แผนที่และอากาศ
-- Android 11 ขึ้นไปใช้งานเหมือนเดิม
+- ใหม่: ธีมรถของฉันมีรถเพิ่ม 7 คัน ได้แก่ Yaris Ativ, Estima 2012, Estima 2018, Pajero Sport, Fortuner, CR-V G5 และ Tiida
+- เลือกได้คันละ 5 สี ไฟเบรกติดและรถหันตามโค้งเหมือนคันเดิม
+- แอปใหญ่ขึ้น การอัปเดตครั้งนี้จึงโหลดนานกว่าเดิม
 
 ## English
-- New: CarOps now installs on Android 9 and 10 (it needed 11 before). Restart the unit once after installing
-- On Android 9 the map opens from the Open map button in its card. To try it inside the card, go to Settings > Map and weather
-- Android 11 and newer work as before
+- New: seven more cars in the My road theme: Yaris Ativ, Estima 2012, Estima 2018, Pajero Sport, Fortuner, CR-V (fifth generation) and Tiida
+- Each comes in five colours, with working brake lights, and turns with the road like the others
+- The app is bigger, so this update takes longer to download

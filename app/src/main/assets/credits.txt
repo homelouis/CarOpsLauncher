@@ -18,7 +18,7 @@ https://sketchfab.com/3d-models/free-honda-e-detailed-interior-2021-814cf3f8cfd6
 "Afsona - Modern Electric Vehicle - Hyper Car" by gbarzu
 https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1
 
-HR-V, Corolla Cross and Yaris Cross: modelled for CarOps in Blender.
+HR-V, CR-V, Yaris Ativ, Corolla Cross, Yaris Cross, Fortuner, Estima, Pajero Sport and Tiida: modelled for CarOps in Blender.
 
 Road surface: Clean Asphalt, Poly Haven, CC0
 Reflections on the cars: Narrow Moonlit Road, Poly Haven, CC0

@@ -1699,7 +1699,8 @@ public class MainActivity extends Activity {
     private void roadSettings(LinearLayout c) {
         LinearLayout list = box(true);
         c.addView(scroll(list), size(-1, 0, 1));
-        String[] names = {"Civic", "City", "HR-V", "Corolla Cross", "Yaris Cross", "SUV", Lang.t("กระบะ", "Pickup"), Lang.t("รถไฟฟ้า", "Electric"), Lang.t("สปอร์ต", "Sports")};
+        String[] names = {"Civic", "City", "HR-V", "CR-V", "Yaris Ativ", "Corolla Cross", "Yaris Cross", "Fortuner", "Estima 2012", "Estima 2018",
+                "Pajero Sport", "Tiida", "SUV", Lang.t("กระบะ", "Pickup"), Lang.t("รถไฟฟ้า", "Electric"), Lang.t("สปอร์ต", "Sports")};
         String[] colours = {"grey", "white", "black", "red", "blue"}, said = {Lang.t("เทา", "Grey"), Lang.t("ขาว", "White"), Lang.t("ดำ", "Black"), Lang.t("แดง", "Red"), Lang.t("น้ำเงิน", "Blue")};
         int[] paint = {0xFF7D848B, 0xFFEEF0F1, 0xFF15181B, 0xFFA3141C, 0xFF1D4F9E};
         String car = prefs.getString("car", "civic"), colour = prefs.getString("carColour", "grey");
