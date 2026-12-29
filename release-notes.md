@@ -1,4 +1,5 @@
 ## ไทย
+- เพิ่มรถ ORA Good Cat ในธีมถนนของฉัน
 - เลือกสีรถเองได้แล้ว: ตั้งค่า > รถและถนน แตะจุดสีรุ้ง แล้วเลื่อนแถบจนได้สีที่ชอบ ใช้ได้กับรถทุกรุ่น
 - แก้แผนที่ขยับไปทางขวาจนไม่ตรงกรอบ หลังกดปุ่มย้อนกลับขณะเปิดแผนที่ในหน้าหลัก
 - จัดหน้าจอตามสัดส่วนของจอ: จอแนวตั้งมีการวางของตัวเองครบทุกธีม แผนที่อยู่บนเต็มความกว้าง และแบ่งจอเป็นบนกับล่าง
@@ -9,6 +10,7 @@
 - เลือกขนาดเมนูได้: ตั้งค่า > หน้าตา > ขนาดเมนู มีเล็ก ปกติ และใหญ่ ใช้กับแถบแอปและหน้าแอปทั้งหมด
 
 ## English
+- New car in the My road theme: ORA Good Cat
 - Mix your own car colour: Settings > Car and road, tap the rainbow dot and move the sliders. Works with every car
 - Fixed: the map moved to the right of its card after pressing Back while the map was on the home screen
 - The layout now follows the shape of your screen: every theme has its own upright version, with the map across the top and split screen as top and bottom
