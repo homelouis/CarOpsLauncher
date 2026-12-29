@@ -687,16 +687,17 @@ public class MainActivity extends Activity {
             gap(top, 20);
             top.addView(weatherCard(412), size(0, -1, 1));
         }
-        right.addView(top, size(-1, 0, 128));
+        int grow = barGrow(1);
+        right.addView(top, size(-1, 0, 128 - grow * .2f));
         gap(right, 20);
 
         LinearLayout mid = box(false);
         mid.addView(gaugeCard(396, false), size(420, -1, 0));
         gap(mid, 20);
         mid.addView(musicCard(404, 396), size(0, -1, 1));
-        right.addView(mid, size(-1, 0, 396));
+        right.addView(mid, size(-1, 0, 396 - grow * .8f));
         gap(right, 20);
-        right.addView(dock(1, false), size(-1, 0, 100));
+        right.addView(dock(1, false, 844 + spare * .4f), size(-1, 0, 100 + grow));
         all.addView(right, size(0, -1, 1));
         if (left()) for (LinearLayout l : new LinearLayout[]{all, top, mid}) mirror(l);
         return all;
@@ -720,18 +721,26 @@ public class MainActivity extends Activity {
         float high = root.getHeight() / look.u, kx = tall ? 1 : root.getWidth() / look.u / 1250, ky = tall ? 1 : high / 696;
         List<Theme.Box> boxes = tall ? theme.tall(high) : theme.boxes;
         boolean weather = false;
-        for (Theme.Box b : boxes) weather |= b.part.equals("weather");
+        float barTop = 0, grow = 0;
+        for (Theme.Box b : boxes) {
+            weather |= b.part.equals("weather");
+            if (b.part.equals("dock")) { barTop = b.y; grow = barGrow(b.h > 160 ? 2 : 1); }
+        }
         boolean arrive = enter && !prefs.getString("motion", "full").equals("off");
         enter = false;
         int n = 0;
         for (Theme.Box b : boxes) {
             if (b.part.equals("weather") && !prefs.getBoolean("wx", true)) continue;
-            float w = b.w * kx, h = b.h * ky;
+            // A larger bar grows upwards, and what lies above it gives way. A map beside the bar keeps its height.
+            boolean bar = b.part.equals("dock"), above = !bar && b.y + b.h <= barTop;
+            float give = above ? (barTop - grow) / barTop : 1, w = b.w * kx, h = (bar ? b.h + grow : b.h * give) * ky;
+            boolean stage = above && b.bare && b.part.equals("music") && b.h > 150; // It lies under the sound wave of the background, which stays where it is.
+            if (stage) h = (b.h - Math.max(0, grow - 16)) * ky;
             View v = b.part.equals("map") ? mapCard(h) : b.part.equals("gauge") ? gaugeCard(h, b.bare) : b.part.equals("clock") ? clockCard(w, h, b.bare, weather)
-                    : b.part.equals("weather") ? weatherCard(w) : b.part.equals("music") ? b.bare ? h > 150 ? musicStage() : musicLine() : musicCard(w, h) : dock(h > 160 ? 2 : 1, b.bare);
+                    : b.part.equals("weather") ? weatherCard(w) : b.part.equals("music") ? b.bare ? h > 150 ? musicStage() : musicLine() : musicCard(w, h) : dock(b.h > 160 ? 2 : 1, b.bare, w);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(w), px(h));
             lp.leftMargin = px(b.x(left(), tall ? 800 : 1250) * kx);
-            lp.topMargin = px(b.y * ky);
+            lp.topMargin = px((bar ? b.y - grow : stage ? b.y : b.y * give) * ky);
             all.addView(v, lp);
             if (!arrive || b.part.equals("map")) continue; // The real map window must not chase a moving card.
             v.setAlpha(0);
@@ -1033,11 +1042,18 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    private View dock(int rows, boolean bare) {
+    /** 1 is larger, -1 smaller than usual. */
+    private int menuSize() { return prefs.getString("menuSize", "normal").equals("big") ? 1 : prefs.getString("menuSize", "normal").equals("small") ? -1 : 0; }
+
+    /** How much higher the bar is than usual. */
+    private int barGrow(int rows) { return menuSize() > 0 ? rows > 1 ? 40 : 30 : menuSize() < 0 ? -16 : 0; }
+
+    private View dock(int rows, boolean bare, float width) {
         LinearLayout bar = box(true);
         bar.setPadding(px(bare ? 0 : 12), px(8), px(bare ? 0 : 12), px(8));
         if (!bare) backdrop.applyGlass(bar, rows > 1 ? 30 : 34, 0);
-        int icon = (rows > 1 ? 34 : 40) + (metal() ? 4 : 0), words = rows > 1 || bare ? 16 : 18;
+        int icon = (rows > 1 ? 34 : 40) + (metal() ? 4 : 0) + (menuSize() > 0 ? rows > 1 ? 9 : 12 : menuSize() * 7);
+        int words = (rows > 1 || bare ? 16 : 18) + (menuSize() > 0 ? 4 : menuSize() * 2);
         String[] ids = dockIds();
         List<View> cells = new ArrayList<>();
         for (int i = 0; i < SLOTS; i++) {
@@ -1055,12 +1071,29 @@ public class MainActivity extends Activity {
         cells.add(screen);
         if (left()) { cells.add(0, cells.remove(cells.size() - 2)); cells.add(0, cells.remove(cells.size() - 1)); } // Shortcuts and apps stay next to the driver.
         int each = cells.size() / rows;
+        if (menuSize() > 0) fitNames(cells, px((width - (bare ? 0 : 24)) / each - 8), words - 4, words);
         LinearLayout line = null;
         for (int i = 0; i < cells.size(); i++) {
             if (i % each == 0) bar.addView(line = box(false), size(-1, 0, 1));
             line.addView(cells.get(i), size(0, -1, 1));
         }
         return bar;
+    }
+
+    /** The largest size at which no name is cut that was whole at the usual size. */
+    private void fitNames(List<View> cells, float room, int usual, int most) {
+        int size = most;
+        for (View v : cells) {
+            TextView t = (TextView) ((LinearLayout) v).getChildAt(1);
+            String name = t.getText().toString();
+            t.setTextSize(0, look.u * usual);
+            if (t.getPaint().measureText(name) > room) continue;
+            for (; size > usual; size--) {
+                t.setTextSize(0, look.u * size);
+                if (t.getPaint().measureText(name) <= room) break;
+            }
+        }
+        for (View v : cells) ((TextView) ((LinearLayout) v).getChildAt(1)).setTextSize(0, look.u * size);
     }
 
     private View quickPanel() {
@@ -1109,7 +1142,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = size(180, 68, 0);
         lp.rightMargin = px(12);
         h.addView(split, 1, lp);
-        sheet.addView(appGrid(6, apps, a -> launch(a.component), null), size(-1, 0, 1));
+        sheet.addView(appGrid(6 - menuSize(), apps, a -> launch(a.component), null), size(-1, 0, 1));
     }
 
     // ---- Two apps side by side ----
@@ -1375,7 +1408,7 @@ public class MainActivity extends Activity {
             g.addView(v, gridCell(140));
         }
         for (App a : list) {
-            View v = cell(a.icon, false, a.label, choose ? 56 : 84, choose ? 19 : 20, look.ink);
+            View v = cell(a.icon, false, a.label, choose ? 56 : 84 + menuSize() * 16, choose ? 19 : 20 + menuSize() * 3, look.ink);
             String id = a.component.flattenToString();
             press(v, id.equals(now) ? look.soft : 0, 28, x -> { if (choose) pick.run(id); else action.run(a); });
             v.setSelected(id.equals(now));
@@ -1424,6 +1457,7 @@ public class MainActivity extends Activity {
                 c.addView(scroll(looks), size(-1, 0, 1));
                 c = looks;
                 row(c, Lang.t("พวงมาลัยอยู่ฝั่ง", "Steering wheel"), Lang.t("ปุ่มที่ใช้บ่อยจะอยู่ใกล้คนขับ", "Keeps the main buttons near the driver"), segments("side", "right", false, "left", Lang.t("ซ้าย", "Left"), "right", Lang.t("ขวา", "Right")), -2, 66);
+                row(c, Lang.t("ขนาดเมนู", "Menu size"), Lang.t("แถบแอปบนหน้าหลัก และหน้าแอปทั้งหมด", "The app bar on the home screen, and All apps"), segments("menuSize", "normal", false, "small", Lang.t("เล็ก", "Small"), "normal", Lang.t("ปกติ", "Normal"), "big", Lang.t("ใหญ่", "Large")), -2, 66);
                 row(c, Lang.t("ไอคอน", "Icons"), Lang.t("โลหะเรียบ หรือลายเส้น", "Smooth metal, or lines"), iconChoice(), -2, 66);
                 row(c, Lang.t("หน้าปัดความเร็ว", "Speedometer"), Lang.t("ธีมถนนกับโล่งใช้ตัวเลขล้วน", "Not in My road or Minimal"), segments("dial", AUTO, false, AUTO, Lang.t("ตามธีม", "By theme"), "ticks", Lang.t("ขีด", "Marks"), "metal", Lang.t("โลหะ", "Metal"), "glow", Lang.t("วงแสง", "Ring"), "line", Lang.t("เส้นแสง", "Line")), -2, 66);
                 row(c, Lang.t("เข็มทิศ", "Compass"), Lang.t("ใช้ทิศจาก GPS ตอนรถวิ่ง", "Uses the GPS heading while you drive"), toggle("compass"), 104, 60);
