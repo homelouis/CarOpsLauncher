@@ -107,4 +107,5 @@ final class Drive implements LocationListener {
 
     @Override public void onProviderDisabled(String p) { expire.run(); }
     @Override public void onProviderEnabled(String p) {}
+    @Override public void onStatusChanged(String p, int status, android.os.Bundle b) {} // Android 9 calls it, and closes the app if it is missing.
 }

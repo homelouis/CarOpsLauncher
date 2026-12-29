@@ -63,6 +63,8 @@ On the unit: Settings > System > Original home screen (ตั้งค่า > �
 
 ### The app closes or the screen stays black
 
+On Android 9, versions up to v2026.12.29.1308 sometimes close when GPS starts or its signal comes back. Update CarOps.
+
 Press Home. If it happens again, read the crash log with the command above, switch back to the factory home screen so the unit can be used, and report it.
 
 ## Google Maps card
