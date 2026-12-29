@@ -28,7 +28,7 @@ import javax.microedition.khronos.opengles.GL10;
  */
 final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Choreographer.FrameCallback {
     static final List<String> SCENES = List.of("road", "sky", "terrain", "bars", "glow", "rings");
-    static final List<String> CARS = List.of("civic", "city", "hrv", "crv", "ativ", "cross", "yaris", "fortuner", "estima12", "estima18",
+    static final List<String> CARS = List.of("civic", "city", "jazz", "hrv", "crv", "ativ", "cross", "yaris", "fortuner", "estima12", "estima18",
             "pajero", "tiida", "suv", "pickup", "ev", "sport");
     static final String WHOLE = "#version 300 es\nin vec2 p;uniform vec4 v;out vec2 q;void main(){q=v.xy+vec2(p.x*.5+.5,.5-p.y*.5)*v.zw;gl_Position=vec4(p,0,1);}";
     private static final int[] WIDTHS = {1500, 1250, 1000, 800, 640}; // Pixels drawn across; the screen's own hardware enlarges it.
