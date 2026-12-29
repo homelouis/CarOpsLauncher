@@ -73,6 +73,10 @@ Press Home. If it happens again, read the crash log with the command above, swit
 2. Check that Google Maps is installed on the unit. If the card shows "Open map", close Maps from the recent apps screen, then tap that button.
 3. Check Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด). If it says window mode is off on this unit, `enable_freeform_support` is not `1`: set it as in AI-INSTALL.md step 4. If the card is still empty, ask the person to restart the unit the way they normally do.
 
+### Google Maps opens full screen when the car starts (สตาร์ทรถแล้วแผนที่เต็มจอ)
+
+The Q11 opens the navigation app again if it was the last app when the engine went off, and up to version 2026.12.29.0857 the map in the card counted as one. Update CarOps. If you turned the car off with the map full screen, the unit may still do this: press Home, and the map goes back to its card within a few seconds.
+
 ### The map covers the clock or the speedometer on a Xiaomi or Redmi tablet
 
 These tablets use the place CarOps gives the map window but choose the size themselves, and CarOps cannot see that. Update CarOps: from 29 December 2026 the map card on Xiaomi, Redmi and POCO devices has an Open map (เปิดแผนที่) button that opens the map full screen. On an older version, turn off Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด). The same switch turns the map in the card back on.
