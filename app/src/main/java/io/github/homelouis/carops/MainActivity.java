@@ -297,18 +297,17 @@ public class MainActivity extends Activity {
         if (!top || !started) return;
         long now = SystemClock.uptimeMillis();
         // Android sometimes lifts Home over the map after a touch. Without a touch, the window went away by itself: do not loop.
-        if (mapShown) { if (now - mapDockedAt < 5000 && now - touchedAt > 1500) mapWentAway(false); else mapReturns = 0; }
+        if (mapShown) { if (now - mapDockedAt < 5000 && now - touchedAt > 1500) mapWentAway(); else mapReturns = 0; }
         mapShown = false;
         dockMapSoon();
     }
 
     /** Some units put the map window away as soon as it opens. Trying again and again would only make the card flash. */
-    private void mapWentAway(boolean home) {
+    private void mapWentAway() {
         mapReturns++;
         if (page == SPLIT || prefs.getBoolean("mapStays", false)) { if (mapReturns >= 4) stopDocking(); return; }
-        if (!home || mapReturns > 1) prefs.edit().putBoolean("mapPlain", true).apply(); // From now on open it without the probes, in case they are what hides it.
-        if (mapReturns < 3) return;
-        prefs.edit().putBoolean("mapPlain", false).putLong("mapGone", installedAt()).apply();
+        if (mapReturns < 4) return;
+        prefs.edit().putLong("mapGone", installedAt()).apply();
         stopDocking();
     }
 
@@ -358,7 +357,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent.getBooleanExtra("stay", false)) return; // Sent by coverMap().
-        if (mapShown && !prefs.getBoolean("mapStays", false) && SystemClock.uptimeMillis() - mapDockedAt < 2500) mapWentAway(true); // Once may be the driver, but not that fast every time.
+        if (mapShown && !prefs.getBoolean("mapStays", false) && SystemClock.uptimeMillis() - mapDockedAt < 2500) mapWentAway(); // Once may be the driver, but not that fast every time.
         mapShown = false; // Home now lies on top of the map window.
         leftAt = 0;
         go(HOME);
@@ -402,7 +401,7 @@ public class MainActivity extends Activity {
         e.apply();
         if (key.equals("music")) connectMedia();
         if (key.equals("embed") || key.equals("nav")) { // Try again.
-            prefs.edit().remove("mapGone").remove("mapPlain").remove("mapStays").apply();
+            prefs.edit().remove("mapGone").remove("mapStays").apply();
             mapFails = false;
             mapReturns = 0;
         }
@@ -2215,8 +2214,8 @@ public class MainActivity extends Activity {
     }
 
     private void launch(ComponentName c) {
-        if (c.getPackageName().equals(mapPackage())) { openMaps(); return; }
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(c);
+        if (c.getPackageName().equals(mapPackage())) { openFull(i); return; } // The card has the small map already. Home puts it back there.
         String app = c.getPackageName();
         if (!windowsAllowed()) { open(i); return; }
         int task = prefs.getInt("task:" + app, 0);
@@ -2372,12 +2371,11 @@ public class MainActivity extends Activity {
         if (mapShown && at.equals(mapAt)) return;
         Intent i = getPackageManager().getLaunchIntentForPackage(mapPackage());
         if (i == null) return;
-        boolean sameSize = mapAt.isEmpty() || mapAt.equals(at); // Only place() can give an open window another size.
-        if (sameSize && prefs.getBoolean("mapPlain", false)) startMap(i, at); else place(mapPackage(), i, at, null);
+        place(mapPackage(), i, at, null);
         mapAt.set(at);
         mapShown = true;
         long docked = mapDockedAt = SystemClock.uptimeMillis();
-        handler.postDelayed(() -> { if (mapShown && !top && mapDockedAt == docked) prefs.edit().putBoolean("mapStays", true).apply(); }, 5000);
+        handler.postDelayed(() -> { if (mapShown && !top && mapDockedAt == docked) { mapReturns = 0; prefs.edit().putBoolean("mapStays", true).apply(); } }, 5000);
     }
 
     private void dockSplit() {

@@ -5,6 +5,7 @@
 - จอยาวพิเศษ แผนที่ในธีมดั้งเดิมกว้างขึ้น และภาพพื้นหลังไม่ยืดเป็นเส้นที่ขอบ
 - จอ 4:3 ชื่อแอปบนแถบล่างไม่โดนตัด
 - แก้แผนที่กระพริบบนบางเครื่องที่ปิดหน้าต่างแผนที่เอง ตอนนี้แตะแล้วเปิดแผนที่เต็มจอแทน
+- แตะแอปแผนที่จากแถบล่างหรือหน้าแอป แผนที่จะเปิดเต็มจอ กด Home แล้วกลับเข้าการ์ดเหมือนเดิม
 
 ## English
 - Mix your own car colour: Settings > Car and road, tap the rainbow dot and move the sliders. Works with every car
@@ -13,3 +14,4 @@
 - Extra wide screens: a wider map in the Classic theme, and no more streaks at the edges of the background
 - 4:3 screens: app names in the bottom bar are no longer cut off
 - Fixed: the map card kept flashing on units that close the map window. Tapping it now opens the map full screen
+- Tapping the map app in the bottom bar or in Apps now opens it full screen. Home puts it back in its card

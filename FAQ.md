@@ -93,6 +93,10 @@ Versions up to 2026.12.29.0606 did this: Back closes the map app, and CarOps ope
 
 CarOps can only move a map window that it opened itself. Restart the unit, and CarOps opens the map in the right place.
 
+### I want the map full screen (เปิดแผนที่เต็มจอ)
+
+Tap the map app in the bottom bar or in Apps. Home puts it back in its card. Versions up to 2026.12.29.0606 only opened it in the card.
+
 ### I closed the map with X
 
 Tap the left card, where it says Google Maps. The map opens in the card again.
