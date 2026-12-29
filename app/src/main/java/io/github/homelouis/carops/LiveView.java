@@ -18,6 +18,7 @@ import java.nio.ByteOrder;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 import javax.microedition.khronos.egl.EGLConfig;
 import javax.microedition.khronos.opengles.GL10;
@@ -34,6 +35,7 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
     private static final int[] WIDTHS = {1500, 1250, 1000, 800, 640}; // Pixels drawn across; the screen's own hardware enlarges it.
     /** The car is drawn over the enlarged road with the screen's own pixels, unless the unit is so slow that it needs one of the last widths. */
     private static final int FULL = 2048, SLOW = 3;
+    static final int START = 1; // The width a unit begins with.
     private static final int SHOT = 480;
     private static final float QUIET = .13f;
 
@@ -46,6 +48,10 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
     }
 
     final State state;
+    final boolean low; // The driver chose the mode for slow units. Without it, nothing here may differ.
+    private final IntConsumer onLevel;
+    private final int first;
+    private final long born = SystemClock.uptimeMillis();
     private final Consumer<Bitmap> onShot;
     private final Runnable onFail;
     private final ExecutorService worker;
@@ -54,7 +60,7 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
 
     // Screen thread.
     private boolean showing;
-    private int level = 1, tick;
+    private int level, tick;
     private volatile int roadWide;
     private final Runnable slow = this::next;
 
@@ -79,8 +85,13 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
         return c.getSystemService(ActivityManager.class).getDeviceConfigurationInfo().reqGlEsVersion >= 0x30000;
     }
 
-    LiveView(Context c, State state, ExecutorService worker, Consumer<Bitmap> onShot, Runnable onFail) {
+    /** first: the width to begin with, 0 to 4. Only a low one tells onLevel when it goes down. */
+    LiveView(Context c, State state, ExecutorService worker, Consumer<Bitmap> onShot, Runnable onFail, boolean low, int first, IntConsumer onLevel) {
         super(c);
+        this.low = low;
+        this.first = first;
+        this.onLevel = onLevel;
+        level = Math.max(0, Math.min(WIDTHS.length - 1, first));
         this.state = state;
         this.worker = worker;
         this.onShot = onShot;
@@ -124,9 +135,11 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
     }
 
     @Override public void doFrame(long nanos) {
-        if (state.motion.equals("full") || !loaded || ++tick % 2 == 0) requestRender();
+        if (everyFrame() || !loaded || ++tick % 2 == 0) requestRender();
         schedule();
     }
+
+    private boolean everyFrame() { return state.motion.equals("full") && !low; }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
@@ -156,9 +169,10 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
         loaded = false;
         layer = layerStore = layerWide = 0; // They went with the old context.
         shotOf = "";
-        gl = new Gl(getContext().getAssets(), worker, this::queueEvent);
+        gl = new Gl(getContext().getAssets(), worker, this::queueEvent, low);
         try {
             road = new Road(gl, view, seen);
+            road.thrifty = low;
             flat = gl.program(WHOLE, "flat.glsl");
         } catch (IOException e) {
             Log.e("CarOps", "background", e);
@@ -206,9 +220,10 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
         frames = 0;
         measured = 0;
         if (Log.isLoggable("CarOpsLive", Log.DEBUG)) Log.d("CarOpsLive", ms + " ms at " + wide + "x" + high + ", road " + roadWide);
-        if (ms > (state.motion.equals("full") ? 24 : 42) && ++skipped >= 2) {
+        if (low && first > START && SystemClock.uptimeMillis() - born < 60_000) return; // It knows its width. Starting up slows everything for a while.
+        if (ms > (everyFrame() ? 24 : 42) && ++skipped >= 2) {
             skipped = 0;
-            main.post(() -> { if (level < WIDTHS.length - 1) { level++; size(); } });
+            main.post(() -> { if (level < WIDTHS.length - 1) { level++; size(); if (low) onLevel.accept(level); } });
         }
     }
 

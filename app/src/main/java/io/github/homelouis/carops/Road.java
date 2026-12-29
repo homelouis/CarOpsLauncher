@@ -65,7 +65,7 @@ final class Road {
     // Goals, set from outside.
     float hour = 12, speed, steer;
     String air = "dry", night = "city", car = "civic", colour = "grey";
-    boolean gentle;
+    boolean gentle, thrifty; // thrifty: keep only the skies in use.
 
     private final float[] now = DRY.clone(), sky = new float[SKIES.length], amb = new float[3], tint = new float[3], sun = new float[3];
     private float v, turn, bend, brake, flash, lamps, carGain, pan, sunX, sunY, sunUp, sunLow;
@@ -185,6 +185,7 @@ final class Road {
             for (String c : LiveView.CARS) gl.keepOnly(c + "-", keep);
         }
         if (two < 0) two = one;
+        if (thrifty) for (int i = 0; i < sky.length; i++) if (sky[i] < .004f) gl.keepOnly(SKIES[i] + ".", Set.of());
 
         GLES30.glDisable(GLES30.GL_BLEND);
         GLES30.glUseProgram(world.id);

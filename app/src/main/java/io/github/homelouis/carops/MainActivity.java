@@ -297,7 +297,7 @@ public class MainActivity extends Activity {
         drive.start();
         connectMedia();
         handler.post(progress);
-        if (look != null && (isDark() != wasDark || mustUpdate() != updateShown)) build();
+        if (look != null && (isDark() != wasDark || mustUpdate() != updateShown || lowMemory() && live == null && moving(background()))) build();
         checkUpdate(false);
         showAll();
         refreshWeather();
@@ -376,6 +376,12 @@ public class MainActivity extends Activity {
         super.onStop();
     }
 
+    /** On units with little memory the moving background makes room for the app in front. onStart() makes it again. */
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (!started && lowMemory() && level >= TRIM_MEMORY_RUNNING_LOW && level != TRIM_MEMORY_UI_HIDDEN) dropLive();
+    }
+
     @Override protected void onDestroy() {
         handler.removeCallbacks(driving);
         unregisterReceiver(packages);
@@ -445,6 +451,7 @@ public class MainActivity extends Activity {
         else e.putString(key, (String) v);
         e.apply();
         if (key.equals("music")) connectMedia();
+        if (key.equals("lowMemory")) prefs.edit().remove("lowLevel").remove("lowUses").apply();
         if (key.equals("driveTime")) { // Off and on starts again from zero.
             session = v.equals(true) ? new Session(this, prefs) : null;
             if (session != null) session.restart();
@@ -1597,6 +1604,7 @@ public class MainActivity extends Activity {
                 row(c, Lang.t("ความทึบของกระจก", "Glass opacity"), Lang.t("ทึบขึ้นจะอ่านง่ายตอนแดดแรง", "Higher is easier to read in bright sun"), glassSlider(), 440, 56);
                 row(c, Lang.t("แสงพื้นหลังตามความเร็ว", "Background glow follows speed"), Lang.t("ใช้กับพื้นหลังมาตรวัดและวงแหวน", "For the gauge and rings backgrounds"), toggle("glow"), 104, 60);
                 row(c, Lang.t("พื้นหลังเคลื่อนไหว", "Moving background"), Lang.t("เบาๆ จะขยับช้าลงและไม่มีฟ้าแลบ", "Gentle is slower and has no lightning"), motion(), -2, 66);
+                row(c, Lang.t("โหมดเครื่องแรมน้อย", "Low memory mode"), Lang.t("เปิดเมื่อจอหน่วง ภาพรถคมน้อยลงเล็กน้อยและขยับถี่น้อยลง", "Turn on if the screen lags. The car is a little less sharp and moves with fewer frames"), toggle("lowMemory", false), 104, 60);
                 break;
             case "theme": themes(c); break;
             case "road": roadSettings(c); break;
@@ -1788,13 +1796,9 @@ public class MainActivity extends Activity {
 
     /** Keeps one moving background through every rebuild of the screen, so it never blinks. */
     private void useLive(boolean on, String bg, boolean home) {
-        if (!on) {
-            if (live == null) return;
-            live.show(false);
-            stage.removeView(live);
-            live = null;
-            return;
-        }
+        if (!on) { dropLive(); return; }
+        boolean low = lowMemory();
+        if (live != null && (low != live.low || low && !bg.equals(scene.scene))) dropLive(); // A new one holds no pictures of the last scene.
         scene.scene = bg;
         scene.dark = look.dark;
         scene.left = left();
@@ -1810,11 +1814,28 @@ public class MainActivity extends Activity {
                 shotScene = scene.scene;
                 prefs.edit().remove("liveTries").apply(); // A picture came out, so it works here.
                 if (backdrop != null) backdrop.setShot(b);
-            }, () -> { liveFails = true; build(); });
+            }, () -> { liveFails = true; build(); }, low, low ? lowLevel() : LiveView.START, n -> prefs.edit().putInt("lowLevel", n).apply());
             stage.addView(live, 0, new FrameLayout.LayoutParams(-1, -1));
         }
         live.changed();
         live.show(home && started);
+    }
+
+    private void dropLive() {
+        if (live == null) return;
+        live.show(false);
+        stage.removeView(live);
+        live = null;
+    }
+
+    /** Only by the driver's choice, so that no unit that runs well looks any different. */
+    private boolean lowMemory() { return prefs.getBoolean("lowMemory", false); }
+
+    /** The width this unit could keep up with last time. Tried anew after ten times, in case it was only busy. */
+    private int lowLevel() {
+        int uses = prefs.getInt("lowUses", 0) + 1;
+        if (uses > 10) prefs.edit().remove("lowLevel").putInt("lowUses", 1).apply(); else prefs.edit().putInt("lowUses", uses).apply();
+        return prefs.getInt("lowLevel", LiveView.START);
     }
 
     /** Tells the moving background what the car, the clock and the weather are doing. */
@@ -3109,8 +3130,10 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    private View toggle(String key) {
-        boolean on = prefs.getBoolean(key, true);
+    private View toggle(String key) { return toggle(key, true); }
+
+    private View toggle(String key, boolean normal) {
+        boolean on = prefs.getBoolean(key, normal);
         FrameLayout f = new FrameLayout(this);
         f.setPadding(px(6), px(6), px(6), px(6));
         press(f, on ? look.accent : look.soft, 30, v -> set(key, !on));

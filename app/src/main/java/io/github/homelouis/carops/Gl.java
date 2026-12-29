@@ -43,9 +43,11 @@ final class Gl {
     private final Consumer<Runnable> onGl;
     private final Map<String, Picture> pictures = new HashMap<>();
     private final Set<String> loading = new HashSet<>(), missing = new HashSet<>();
+    private final boolean small; // For units with little memory: car sheets at half size, a quarter of the memory.
     private boolean dead;
 
-    Gl(AssetManager assets, ExecutorService worker, Consumer<Runnable> onGl) {
+    Gl(AssetManager assets, ExecutorService worker, Consumer<Runnable> onGl, boolean small) {
+        this.small = small;
         this.assets = assets;
         this.worker = worker;
         this.onGl = onGl;
@@ -135,6 +137,7 @@ final class Gl {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inPremultiplied = false; // The shaders multiply by alpha themselves.
             o.inMutable = mutable;
+            if (small && LiveView.CARS.contains(file.substring(0, Math.max(0, file.indexOf('-'))))) o.inSampleSize = 2;
             return BitmapFactory.decodeStream(in, null, o);
         }
     }
