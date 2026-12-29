@@ -1,6 +1,36 @@
 package io.github.homelouis.carops;
 
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.service.notification.NotificationListenerService;
 
-/** Empty on purpose: having this enabled grants access to media sessions. Notifications are never read. */
-public class MediaAccessService extends NotificationListenerService {}
+/**
+ * Having this enabled grants access to media sessions. Notifications are never read. Android also starts it again after the unit has
+ * closed all apps for its sleep, so it can bring Home back when the car starts.
+ */
+public class MediaAccessService extends NotificationListenerService {
+    private BroadcastReceiver power;
+    private final BroadcastReceiver light = new BroadcastReceiver() {
+        @Override public void onReceive(Context c, Intent i) { back(); }
+    };
+
+    @Override public void onCreate() {
+        super.onCreate();
+        power = Parked.listen(this, on -> { if (on) back(); });
+        // The signal comes too late: Android 11 lets us open Home only while the unit still shows its black page, right after the screen went on.
+        registerReceiver(light, new IntentFilter(Intent.ACTION_SCREEN_ON));
+    }
+
+    /** Without this the unit can wake up with an empty list of recent apps. */
+    private void back() {
+        if (getSharedPreferences("home", MODE_PRIVATE).getBoolean("parkedHome", false)) Updated.goHome(this);
+    }
+
+    @Override public void onDestroy() {
+        unregisterReceiver(power);
+        unregisterReceiver(light);
+        super.onDestroy();
+    }
+}

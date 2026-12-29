@@ -162,6 +162,9 @@ public class MainActivity extends Activity {
     private boolean mapOut; // A map window was opened and not covered since. mapShown can be false while it is still there.
     private boolean top; // Nothing is in front of us, not even the map.
     private long leftAt; // When another app was opened from here; 0 once we are back.
+    private Runnable hunt; // Not null while huntMap() is busy.
+    private int hunted, lastProbe, hunts;
+    private final java.util.Set<Integer> notMaps = new java.util.HashSet<>(); // Task numbers that huntMap() need not try (again).
     private int placing, probes; // Counters: leaving the page raises placing, which stops a map on its way.
     private long mapDockedAt, touchedAt, resizedAt;
     private int mapReturns;
@@ -215,6 +218,8 @@ public class MainActivity extends Activity {
             checkUpdate(false);
         }
     };
+    private BroadcastReceiver power;
+    private long parkedAt; // The engine went off.
     private final BroadcastReceiver packages = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) { loadApps(); }
     };
@@ -271,6 +276,7 @@ public class MainActivity extends Activity {
         registerReceiver(packages, f);
         IntentFilter done = new IntentFilter(Update.RESULT);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(installs, done, RECEIVER_NOT_EXPORTED); else registerReceiver(installs, done);
+        power = Parked.listen(this, this::onPower);
         loadApps();
         askSide = !prefs.contains("side") && freshInstall();
         if (!askSide && !drive.allowed() && state == null) askLocation();
@@ -293,6 +299,8 @@ public class MainActivity extends Activity {
         showAll();
         refreshWeather();
         started = true;
+        if (hunt != null) huntEnds();
+        if (prefs.getBoolean("parkedHome", false)) prefs.edit().remove("parkedHome").apply(); // Home is back.
         handler.post(driving);
         leftAt = 0;
         if (openedApp != null) {
@@ -349,7 +357,8 @@ public class MainActivity extends Activity {
         // A window leaves us visible. If maps covered us instead, it was already open in full. Android gives apps no way
         // to shrink it, so stop trying, or Home could never be reached.
         if (mapDockedAt != 0 && SystemClock.uptimeMillis() - mapDockedAt < 3000) {
-            if (OLD_WINDOWS && (page == SPLIT || mapTask() > 0)) handler.postDelayed(() -> { if (!started) stopDocking(); }, 1500); // shrinkMap() may still fix it.
+            if (OLD_WINDOWS && page == HOME && lastProbe > 0) huntMap();
+            else if (OLD_WINDOWS && page == SPLIT) handler.postDelayed(() -> { if (!started) stopDocking(); }, 1500); // shrinkMap() may still fix it.
             else stopDocking();
         }
         mapDockedAt = 0;
@@ -368,9 +377,22 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(driving);
         unregisterReceiver(packages);
         unregisterReceiver(installs);
+        unregisterReceiver(power);
         worker.shutdownNow();
         pictures.shutdownNow();
         super.onDestroy();
+    }
+
+    /** See Parked. Nothing to do when another app covers Home: the unit may bring that one back. */
+    private void onPower(boolean on) {
+        parkedAt = 0;
+        prefs.edit().putBoolean("parkedHome", !on && started).apply();
+        if (on) { dockMapSoon(); return; }
+        if (!started) return;
+        parkedAt = SystemClock.uptimeMillis();
+        placing++; // A map on its way would come out on top.
+        mapShown = false;
+        startActivity(new Intent(this, Parked.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
     }
 
     /** The Home button was pressed while we were already open. */
@@ -2488,6 +2510,12 @@ public class MainActivity extends Activity {
     }
 
     private void dockMapNow() {
+        if (hunt != null) return;
+        if (parkedAt != 0) {
+            long wait = parkedAt + Parked.HOLD_MS + 500 - SystemClock.uptimeMillis();
+            if (wait > 0) { handler.postDelayed(dockMap, wait); return; }
+            parkedAt = 0;
+        }
         if (leftAt != 0) { // Another app is opening. Wait for it, and stay away while it is in front.
             long wait = leftAt + 3000 - SystemClock.uptimeMillis();
             if (wait > 0) { handler.postDelayed(dockMap, wait); return; }
@@ -2504,7 +2532,7 @@ public class MainActivity extends Activity {
         mapAt.set(at);
         mapShown = true;
         long docked = mapDockedAt = SystemClock.uptimeMillis();
-        handler.postDelayed(() -> { if (mapShown && !top && mapDockedAt == docked) { mapReturns = 0; prefs.edit().putBoolean("mapStays", true).apply(); } }, 5000);
+        handler.postDelayed(() -> { if (mapShown && !top && mapDockedAt == docked) { mapReturns = hunts = 0; prefs.edit().putBoolean("mapStays", true).apply(); } }, 5000);
     }
 
     private void dockSplit() {
@@ -2536,6 +2564,9 @@ public class MainActivity extends Activity {
             if (mine != placing || !startMap(i, at)) return; // The driver went to another page or app meanwhile.
             boolean sure = probes == first[0]; // No other probe in between, so the numbers are about this app.
             probe(after -> {
+                lastProbe = before;
+                notMaps.add(before);
+                notMaps.add(after);
                 if (sure) foundTask(app, before, after, at, mine);
                 if (then != null && mine == placing) handler.postDelayed(then, 300); // After shrinkMap(), which brings this app to the front.
             });
@@ -2560,6 +2591,46 @@ public class MainActivity extends Activity {
             shrinkMap(task, at, on, mine);
             handler.postDelayed(() -> shrinkMap(task, at, on, mine), 250);
         }
+    }
+
+    /**
+     * Something else opened maps, for example the unit itself when the car started, so its task has a number we do not know and it covers us.
+     * Android tells nobody that number. But it can only be one of the latest, a wrong one does nothing, and with the right one maps becomes
+     * a window, which lets us see the light again: onStart().
+     */
+    private void huntMap() {
+        if (++hunts > 2) { stopDocking(); return; }
+        java.util.Set<Integer> known = new java.util.HashSet<>(notMaps);
+        known.add(getTaskId());
+        known.add(getTaskId() - 1); // Android 11 has a number for the group around a task too, and Home would come up.
+        for (java.util.Map.Entry<String, ?> e : prefs.getAll().entrySet())
+            if (e.getKey().startsWith("task:") && !e.getKey().equals("task:" + mapPackage()) && e.getValue() instanceof Integer) known.add((Integer) e.getValue());
+        java.util.ArrayDeque<Integer> left = new java.util.ArrayDeque<>();
+        for (int n = lastProbe - 1; n > 0 && left.size() < 40; n--) if (!known.contains(n)) left.add(n);
+        Rect at = new Rect(mapAt);
+        int mine = placing;
+        hunt = new Runnable() {
+            @Override public void run() {
+                if (mine != placing) { hunt = null; return; } // The driver opened something.
+                if (left.isEmpty()) { hunt = null; stopDocking(); return; }
+                notMaps.add(hunted = left.poll());
+                moveTask(hunted, at);
+                handler.postDelayed(this, 150); // A hit shows after about 50 ms.
+            }
+        };
+        hunt.run();
+    }
+
+    /** We can be seen again: the last number was right, unless the driver pressed Home. */
+    private void huntEnds() {
+        handler.removeCallbacks(hunt);
+        int task = hunted;
+        handler.postDelayed(() -> {
+            hunt = null;
+            if (started && !top) notMaps.remove(task);
+            if (started && !top) prefs.edit().putInt("task:" + mapPackage(), task).apply();
+            dockMapSoon();
+        }, 300);
     }
 
     private int mapTask() { return prefs.getInt("task:" + mapPackage(), 0); }

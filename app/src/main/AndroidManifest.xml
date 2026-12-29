@@ -45,6 +45,14 @@
             android:exported="false"
             android:taskAffinity="io.github.homelouis.carops.probe"
             android:theme="@android:style/Theme.NoDisplay" />
+        <!-- Must stay in the list of recent apps: see the class. -->
+        <activity
+            android:name=".Parked"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:exported="false"
+            android:launchMode="singleInstance"
+            android:taskAffinity="io.github.homelouis.carops.parked"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <receiver
             android:name=".Updated"
             android:exported="false">
