@@ -73,6 +73,10 @@ Press Home. If it happens again, read the crash log with the command above, swit
 2. Check that Google Maps is installed on the unit. If the card shows "Open map", close Maps from the recent apps screen, then tap that button.
 3. Check Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด). If it says window mode is off on this unit, `enable_freeform_support` is not `1`: set it as in AI-INSTALL.md step 4. If the card is still empty, ask the person to restart the unit the way they normally do.
 
+### The map covers the clock or the speedometer on a Xiaomi or Redmi tablet
+
+These tablets use the place CarOps gives the map window but choose the size themselves, and CarOps cannot see that. Update CarOps: from 29 December 2026 the map card on Xiaomi, Redmi and POCO devices has an Open map (เปิดแผนที่) button that opens the map full screen. On an older version, turn off Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด). The same switch turns the map in the card back on.
+
 ### The map lies in the wrong place after changing the theme
 
 CarOps can only move a map window that it opened itself. Restart the unit, and CarOps opens the map in the right place.

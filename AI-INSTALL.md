@@ -124,7 +124,7 @@ adb logcat -b crash -c
 adb shell input keyevent KEYCODE_HOME
 ```
 
-On Android 9 and 10 (SDK 28 and 29) windows only work after a restart, so Maps opens full screen until then. Ask the person to restart the unit the way they normally do, connect again, and then do the check below. On Android 9 the map card shows an Open map button instead of the map. That is intended.
+On Android 9 and 10 (SDK 28 and 29) windows only work after a restart, so Maps opens full screen until then. Ask the person to restart the unit the way they normally do, connect again, and then do the check below. On Android 9, and on Xiaomi, Redmi and POCO devices, the map card shows an Open map button instead of the map. That is intended.
 
 ## 5. Check
 

@@ -80,6 +80,7 @@ public class MainActivity extends Activity {
     private static final int DRIVE_MS = 45_000;
     private static final long PICK_MS = 10_000;
     private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4;
+    private static final int FULL = 1;
     private static final int FREEFORM = 5; // Android's windowing mode for apps in a window.
     /** Android 11, as on the Q11, does not shrink a full-screen app that is opened again with a smaller size. */
     private static final boolean OLD_WINDOWS = Build.VERSION.SDK_INT <= 30;
@@ -230,8 +231,9 @@ public class MainActivity extends Activity {
         root = new FrameLayout(this);
         stage.addView(root, new FrameLayout.LayoutParams(-1, -1));
         // Three starts in a row that ended early: the moving background may be what this unit cannot take.
-        // Android 9 leaves parts of the old map around a window that got smaller, so there the card starts with a button. Settings can still turn it on.
-        if (Build.VERSION.SDK_INT < 29 && !prefs.contains("embed")) prefs.edit().putBoolean("embed", false).apply();
+        // Here the card starts with a button; Settings can still turn the map on. Android 9 leaves parts of the old map around a window that
+        // got smaller. A Redmi tablet kept the place of the window but not its size, so the map lay over the speed.
+        if ((Build.VERSION.SDK_INT < 29 || Build.MANUFACTURER.equalsIgnoreCase("Xiaomi")) && !prefs.contains("embed")) prefs.edit().putBoolean("embed", false).apply();
         liveFails = !LiveView.supported(this) || prefs.getInt("liveTries", 0) >= 3;
         // The unit's own top bar takes part of the screen, so measure what is really ours.
         root.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
@@ -1400,7 +1402,7 @@ public class MainActivity extends Activity {
                 break;
             case "map":
                 row(c, Lang.t("แอปแผนที่", "Map app"), mapName(), pill(Lang.t("เลือกแอป", "Choose app"), look.soft, look.ink, v -> { slot = MAP_SLOT; section = "apps"; build(); }), -2, 64);
-                row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอหลังรีสตาร์ทจอรถ", "If off, the map opens full screen after a restart") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"), toggle("embed"), 104, 60);
+                row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอเมื่อแตะการ์ด", "If off, tapping the card opens the map full screen") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"), toggle("embed"), 104, 60);
                 row(c, Lang.t("แสดงอากาศ", "Show weather"), Lang.t("ส่งตำแหน่งโดยประมาณไปที่ Open-Meteo", "Sends your approximate location to Open-Meteo"), toggle("wx"), 104, 60);
                 row(c, Lang.t("แสดงค่าฝุ่น PM2.5", "Show PM2.5 dust"), Dust.known(prefs) ? Dust.value(prefs) + " " + Dust.text(prefs) + ", " + Dust.source(prefs) : Lang.t("เฉลี่ย 24 ชม. จากสถานีวัดของ Air4Thai ที่ใกล้รถที่สุด", "24-hour average from the nearest Air4Thai station"), toggle("pm"), 104, 60);
                 break;
@@ -2026,9 +2028,13 @@ public class MainActivity extends Activity {
             handler.postDelayed(() -> moveTask(task, all), 250);
             return;
         }
-        // Note the task number before it, so that this app can become a window later. Open it anyway if the probe is slow.
+        openNoted(i, app, null);
+    }
+
+    /** Notes the task number before it, so that this app can become a window later. Opens it anyway if the probe is slow. */
+    private void openNoted(Intent i, String app, Runnable then) {
         boolean[] done = {false};
-        Runnable late = () -> { if (!done[0]) { done[0] = true; open(i); } };
+        Runnable late = () -> { if (!done[0]) { done[0] = true; if (open(i) && then != null) then.run(); } };
         handler.postDelayed(late, 400);
         probe(before -> {
             if (done[0]) return;
@@ -2037,6 +2043,7 @@ public class MainActivity extends Activity {
             openedApp = app;
             openedAfter = before;
             if (!open(i)) openedApp = null;
+            else if (then != null) then.run();
         });
     }
 
@@ -2071,10 +2078,18 @@ public class MainActivity extends Activity {
         Intent i = getPackageManager().getLaunchIntentForPackage(mapPackage());
         if (i == null) { say(Lang.t("ไม่เจอในเครื่อง: ", "Not found: ") + mapName()); return; }
         mapFails = false; // Try again: maps may have been closed since.
-        if (!canDock()) { open(i); return; }
+        if (!canDock()) { openFull(i); return; }
         go(HOME);
         mapShown = false;
         dockMapSoon();
+    }
+
+    /** Android reopens a map that was a window as that same window, so ask for the whole screen. It listens only when a size comes with it. */
+    private void openFull(Intent i) {
+        if (!windowsAllowed()) { open(i); return; }
+        int task = mapTask();
+        Rect all = onScreen(stage);
+        openNoted(i, mapPackage(), task == 0 ? null : () -> moveTask(task, all, FULL));
     }
 
     /** 3-install.cmd turns on Android's window support; some units have it built in. */
@@ -2192,9 +2207,11 @@ public class MainActivity extends Activity {
         moveTask(task, at);
     }
 
-    private void moveTask(int task, Rect at) {
+    private void moveTask(int task, Rect at) { moveTask(task, at, FREEFORM); }
+
+    private void moveTask(int task, Rect at, int mode) {
         Bundle b = ActivityOptions.makeBasic().setLaunchBounds(at).toBundle();
-        b.putInt("android.activity.windowingMode", FREEFORM);
+        b.putInt("android.activity.windowingMode", mode);
         try { getSystemService(ActivityManager.class).moveTaskToFront(task, 0, b); } catch (RuntimeException e) { Log.e("CarOps", "map size", e); }
     }
 
