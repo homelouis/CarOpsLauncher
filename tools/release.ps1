@@ -11,6 +11,8 @@ $last = (Invoke-Native 'gh' @('release', 'view', '--json', 'body', '--jq', '.bod
 if ($last.Trim() -eq $notes) { Stop-With 'release-notes.md ยังเป็นของรอบที่แล้ว แก้ให้ตรงกับรอบนี้ก่อน' }
 & "$PSScriptRoot\build.ps1"
 if ($LASTEXITCODE) { exit 1 }
+# Versions before 2026.12.29 refuse an update over 50 MB, and then download it again every ten minutes.
+if ((Get-Item $Apk).Length -gt 49800000) { Stop-With "ไฟล์ใหญ่ $((Get-Item $Apk).Length) ไบต์ แอปรุ่นเก่ารับอัปเดตได้ไม่เกิน 50 MB ลดขนาดภาพก่อน" }
 $info = "$(Invoke-Native "$Sdk\build-tools\34.0.0\aapt2.exe" @('dump', 'badging', $Apk))"
 if ($info -notmatch "versionName='([\d.]+)'") { Stop-With 'อ่านเลขเวอร์ชันไม่ได้' }
 if (-not $Matches[1].StartsWith("$([DateTime]::UtcNow.Year).")) { Stop-With "เลขเวอร์ชันผิดปี: $($Matches[1])" }

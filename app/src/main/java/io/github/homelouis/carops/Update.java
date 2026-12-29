@@ -23,7 +23,7 @@ import java.nio.file.Files;
 final class Update {
     static final String RESULT = "io.github.homelouis.carops.INSTALL_RESULT";
     private static final String REPO = "homelouis/CarOpsLauncher", APK = "carops-launcher.apk";
-    private static final int MAX = 50_000_000;
+    private static final int MAX = 200_000_000; // Versions before 2026.12.29 stop at 50 MB, see release.ps1.
 
     final String version, notes;
     private final File apk;
