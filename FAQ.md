@@ -127,7 +127,7 @@ Tap Shortcuts > Split screen (ทางลัด > แบ่งจอ), or Apps 
 
 ### It says "Window mode is off on this unit" (เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง)
 
-Usually CarOps was installed from the APK file alone, without the computer steps that turn this on, for example on an Android box. Without a computer, on the unit itself:
+Usually CarOps was installed from the APK file alone, without the computer steps that turn this on, for example on an Android box. Without a computer, on the unit itself (versions after v2026.12.29.1425 show these steps with buttons when you tap Split screen, or in Settings > Map and weather > Show map in the card > How to (วิธีเปิด)):
 
 1. Android settings > About > tap "Build number" 7 times.
 2. Developer options > turn on "Enable freeform windows" (เปิดใช้หน้าต่างรูปแบบอิสระ), near the bottom.
@@ -199,6 +199,16 @@ A tap shows the next item. Press and hold to open the list. If an item is nearly
 It needs internet and a location. Check that the unit is online and that Settings > Map and weather > Show weather is on.
 
 ## Music and sound
+
+### The notification access switch is grey, or says "Restricted setting" (การตั้งค่าที่จำกัด)
+
+Android 13 and newer lock this for apps installed from an APK file. No computer or Developer options needed:
+
+1. Tap the music card in CarOps, or Settings > System > Music control > Allow. Tap the switch for CarOps even if it is grey, and close the message.
+2. Android settings > Apps > CarOps > three dots at the top right > Allow restricted settings (อนุญาตการตั้งค่าที่จำกัด). This menu only appears after step 1.
+3. Turn on the switch from step 1 again.
+
+Versions after v2026.12.29.1425 show these steps with buttons. Some units leave out the menu. Then use a computer: `adb shell cmd notification allow_listener io.github.homelouis.carops/io.github.homelouis.carops.MediaAccessService`.
 
 ### The music card says "Nothing playing" (ยังไม่ได้เล่นเพลง) while music plays
 

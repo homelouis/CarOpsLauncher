@@ -80,7 +80,7 @@ public class MainActivity extends Activity {
     private static final int MIN_SHARE = 30; // Percent. Narrower than this, map apps hide their buttons.
     private static final int DRIVE_MS = 45_000;
     private static final long PICK_MS = 10_000;
-    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4;
+    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5;
     private static final int FULL = 1;
     private static final int FREEFORM = 5; // Android's windowing mode for apps in a window.
     /** Android 11, as on the Q11, does not shrink a full-screen app that is opened again with a smaller size. */
@@ -182,6 +182,7 @@ public class MainActivity extends Activity {
     // A newer release covers Home until it is installed or skipped for a day, but only while the car is parked.
     private Update update;
     private boolean behind; // See pageBehind().
+    private boolean helpMusic, helpAway; // Which help page, and whether one of its buttons opened Android's settings.
     private boolean updateShown, checking, installing, askedAgain, openUpdate; // openUpdate: the driver opened the update page, so it need not wait until the car is parked.
     private long nextCheck, movedAt;
 
@@ -297,6 +298,7 @@ public class MainActivity extends Activity {
         drive.start();
         connectMedia();
         handler.post(progress);
+        if (page == HELP) helpBack();
         if (look != null && (isDark() != wasDark || mustUpdate() != updateShown || lowMemory() && live == null && moving(background()))) build();
         checkUpdate(false);
         showAll();
@@ -318,6 +320,7 @@ public class MainActivity extends Activity {
     /** Android 9 has no onTopResumedActivityChanged(). There only one app is resumed, so this means the same. The touch that caused it comes a moment later. */
     @Override protected void onResume() {
         super.onResume();
+        handler.postDelayed(() -> { if (started) helpAway = false; }, 600); // Not at once: onNewIntent() still needs it when Home was pressed.
         if (Build.VERSION.SDK_INT < 29) handler.postDelayed(() -> onTopResumedActivityChanged(true), 100);
     }
 
@@ -411,6 +414,7 @@ public class MainActivity extends Activity {
         if (mapShown && !prefs.getBoolean("mapStays", false) && SystemClock.uptimeMillis() - mapDockedAt < 2500) mapWentAway(); // Once may be the driver, but not that fast every time.
         mapShown = false; // Home now lies on top of the map window.
         leftAt = 0;
+        if (page == HELP && helpAway) return; // Back from Android's settings, to the next step.
         go(HOME);
         dockMapSoon();
     }
@@ -520,6 +524,7 @@ public class MainActivity extends Activity {
             if (page == APPS) appsPage(sheet);
             else if (page == SETTINGS) settingsPage(sheet);
             else if (page == SPLIT) splitPicker(sheet);
+            else if (page == HELP) helpPage(sheet);
             else carePage(sheet);
             root.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
         }
@@ -1286,7 +1291,7 @@ public class MainActivity extends Activity {
     // ---- Two apps side by side ----
 
     private void openSplit() {
-        if (!windowsAllowed()) { say(Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit")); return; }
+        if (!windowsAllowed()) { help(false); return; }
         if (page != SPLIT) mapFails = false;
         picking = splitApp(0) == null ? 0 : splitApp(1) == null ? 1 : -1;
         go(SPLIT);
@@ -1563,6 +1568,91 @@ public class MainActivity extends Activity {
         return lp;
     }
 
+    // ---- Help with Android's own switches ----
+
+    private void help(boolean music) {
+        helpMusic = music;
+        helpAway = false;
+        go(HELP);
+    }
+
+    /** From Android 13 on, an app installed from an APK file must be unlocked before its switch works. */
+    private void askMusic() {
+        if (listening || Build.VERSION.SDK_INT < 33) open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        else help(true);
+    }
+
+    /** The driver comes back from Android's settings: show what is done now. */
+    private void helpBack() {
+        if (!helpMusic || !listening) { build(); return; }
+        say(Lang.t("เปิดสิทธิ์แล้ว คุมเพลงได้เลย", "Allowed. Music control is on"));
+        go(HOME);
+    }
+
+    private void helpPage(LinearLayout sheet) {
+        header(sheet, helpMusic ? Lang.t("เปิดสิทธิ์ควบคุมเพลง", "Turn on music control") : Lang.t("เปิดโหมดหน้าต่าง", "Turn on window mode"));
+        LinearLayout card = box(true);
+        card.setPadding(px(32), px(14), px(32), px(14));
+        backdrop.applyGlass(card, 30, 0);
+        LinearLayout list = box(true);
+        card.addView(scroll(list), size(-1, 0, 1));
+        sheet.addView(card, size(-1, 0, 1));
+        if (helpMusic) {
+            Intent access = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, MediaAccessService.class).flattenToString());
+            words(list, Lang.t("CarOps ต้องเข้าถึงการแจ้งเตือนเพื่อเห็นเพลงที่เล่นอยู่ แต่ไม่อ่านข้อความแจ้งเตือน", "CarOps needs access to notifications to see what is playing. It never reads them"));
+            step(list, 1, false, Lang.t("เปิดสวิตช์ให้ CarOps", "Turn on the switch for CarOps"), Lang.t("แตะสวิตช์แม้เป็นสีเทา ถ้าเปิดได้ก็เสร็จแล้ว ถ้าขึ้นว่า \"การตั้งค่าที่จำกัด\" ให้กดตกลงแล้วทำข้อ 2", "Tap it even if it is grey. If it turns on, you are done. If it says \"Restricted setting\", tap OK and go to step 2"), access);
+            step(list, 2, false, Lang.t("ปลดล็อก CarOps", "Unlock CarOps"), Lang.t("กดจุดสามจุดมุมขวาบน แล้วเลือก \"อนุญาตการตั้งค่าที่จำกัด\" เมนูนี้จะมีหลังทำข้อ 1 แล้วเท่านั้น", "Tap the three dots at the top right, then \"Allow restricted settings\". It is there only after step 1"), appDetails());
+            step(list, 3, false, Lang.t("เปิดสวิตช์อีกครั้ง", "Turn on the switch again"), Lang.t("รอบนี้จะเปิดได้", "This time it works"), access);
+            return;
+        }
+        boolean windows = windowsOn(), maker = windows || Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1;
+        if (!windows) prefs.edit().putInt("windowsOffIn", boot()).apply(); // Until the restart in step 3 Android puts windows in the wrong place.
+        words(list, Lang.t("ใช้แสดงแผนที่ในการ์ดและแบ่งจอ ทำครั้งเดียว", "For the map in its card and for split screen. You do this once"));
+        step(list, 1, maker, Lang.t("เปิดตัวเลือกสำหรับนักพัฒนา", "Turn on Developer options"), Lang.t("เลื่อนลงไปแตะ \"หมายเลขบิลด์\" ติดกัน 7 ครั้ง ถ้าเครื่องถามรหัส ให้ถามร้านที่ติดตั้ง", "Scroll down and tap \"Build number\" 7 times. If the unit asks for a password, ask the shop that installed it"), new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS));
+        step(list, 2, windows, Lang.t("เปิดหน้าต่างรูปแบบอิสระ", "Turn on freeform windows"), Lang.t("เปิดสวิตช์ \"เปิดใช้หน้าต่างรูปแบบอิสระ\" ใกล้ล่างสุดของหน้า", "Turn on \"Enable freeform windows\", near the bottom of the page"), maker ? new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) : null);
+        step(list, 3, false, Lang.t("รีสตาร์ทจอ", "Restart the unit"), Lang.t("กดรีสตาร์ทที่ตัวเครื่อง แค่ดับรถอาจไม่พอ", "Use the unit's own restart. Turning the car off may not be enough"), null);
+        words(list, Lang.t("ถ้าทำไม่ได้ CarOps ยังใช้ได้ แผนที่และแอปอื่นจะเปิดเต็มจอ", "If this does not work, you can still use CarOps. The map and other apps open full screen"));
+    }
+
+    private TextView words(LinearLayout list, String s) {
+        TextView t = text(s, 20, look.dim, false);
+        t.setSingleLine(false);
+        t.setLineSpacing(0, 1.15f);
+        LinearLayout.LayoutParams lp = size(-1, -2, 0);
+        lp.topMargin = lp.bottomMargin = px(14);
+        list.addView(t, lp);
+        return t;
+    }
+
+    private void step(LinearLayout list, int n, boolean done, String name, String how, Intent go) {
+        LinearLayout r = box(false);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(0, px(18), 0, px(18));
+        TextView mark = text(done ? "✓" : String.valueOf(n), 24, done ? look.onAccent : look.ink, true);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(round(done ? look.accent : look.soft, 28));
+        r.addView(mark, size(56, 56, 0));
+        gap(r, 24);
+        LinearLayout words = box(true);
+        words.addView(text(name, 25, look.ink, true));
+        TextView t = text(how, 20, look.dim, false);
+        t.setSingleLine(false);
+        t.setLineSpacing(0, 1.15f);
+        words.addView(t);
+        r.addView(words, size(0, -2, 1));
+        if (done || go != null) {
+            gap(r, 24);
+            TextView b = done ? text(Lang.t("เสร็จแล้ว", "Done"), 21, look.dim, false) : pill(Lang.t("เปิด", "Open"), look.accent, look.onAccent, v -> helpAway = open(go.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK))); // Or it shows the page of the last step again.
+            if (!done) b.setContentDescription(name);
+            r.addView(b, size(-2, done ? -2 : 68, 0));
+        }
+        list.addView(r, size(-1, -2, 0));
+        View line = new View(this);
+        line.setBackgroundColor(look.soft);
+        list.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, px(1))));
+    }
+
     // ---- Settings ----
 
     private void settingsPage(LinearLayout sheet) {
@@ -1626,7 +1716,8 @@ public class MainActivity extends Activity {
                 break;
             case "map":
                 row(c, Lang.t("แอปแผนที่", "Map app"), mapName(), pill(Lang.t("เลือกแอป", "Choose app"), look.soft, look.ink, v -> { slot = MAP_SLOT; section = "apps"; build(); }), -2, 64);
-                row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), mapGone() ? Lang.t("เครื่องนี้ปิดหน้าต่างแผนที่เอง ปิดแล้วเปิดสวิตช์เพื่อลองใหม่", "This unit closes the map window. Turn off and on to try again") : windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอเมื่อแตะการ์ด", "If off, tapping the card opens the map full screen") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"), toggle("embed"), 104, 60);
+                row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), mapGone() ? Lang.t("เครื่องนี้ปิดหน้าต่างแผนที่เอง ปิดแล้วเปิดสวิตช์เพื่อลองใหม่", "This unit closes the map window. Turn off and on to try again") : windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอเมื่อแตะการ์ด", "If off, tapping the card opens the map full screen") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"),
+                        windowsAllowed() ? toggle("embed") : pill(Lang.t("วิธีเปิด", "How to"), look.soft, look.ink, v -> help(false)), windowsAllowed() ? 104 : -2, windowsAllowed() ? 60 : 64);
                 row(c, Lang.t("แสดงอากาศ", "Show weather"), Lang.t("ส่งตำแหน่งโดยประมาณไปที่ Open-Meteo", "Sends your approximate location to Open-Meteo"), toggle("wx"), 104, 60);
                 row(c, Lang.t("แสดงค่าฝุ่น PM2.5", "Show PM2.5 dust"), Dust.known(prefs) ? Dust.value(prefs) + " " + Dust.text(prefs) + ", " + Dust.source(prefs) : Lang.t("เฉลี่ย 24 ชม. จากสถานีวัดของ Air4Thai ที่ใกล้รถที่สุด", "24-hour average from the nearest Air4Thai station"), toggle("pm"), 104, 60);
                 break;
@@ -1639,7 +1730,7 @@ public class MainActivity extends Activity {
                     if (drive.allowed()) open(appDetails()); else askLocation();
                 }), -2, 64);
                 row(c, Lang.t("ควบคุมเพลง", "Music control"), listening ? Lang.t("เปิดสิทธิ์แล้ว", "Allowed") : Lang.t("ให้เห็นชื่อเพลงและกดเปลี่ยนเพลงได้", "Shows the song and lets you change it"), pill(listening ? Lang.t("ดูสิทธิ์", "View") : Lang.t("เปิดสิทธิ์", "Allow"), look.soft, look.ink,
-                        v -> open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))), -2, 64);
+                        v -> askMusic()), -2, 64);
                 row(c, Lang.t("ตั้งค่าของจอรถ", "Car unit settings"), Lang.t("เสียง หน้าจอ Wi-Fi และบลูทูธ", "Sound, display, Wi-Fi and Bluetooth"), pill(Lang.t("เปิด", "Open"), look.soft, look.ink, v -> openCarSettings()), -2, 64);
                 row(c, Lang.t("ที่มาของรถและภาพ", "Cars and pictures by"), Lang.t("ผู้สร้างโมเดลรถและสัญญาอนุญาต", "The makers of the car models, and licences"), pill(Lang.t("ดู", "View"), look.soft, look.ink, v -> credits()), -2, 64);
                 row(c, Lang.t("หน้าหลักเดิม", "Original home screen"), Lang.t("สลับกลับไปใช้ launcher ที่มากับเครื่อง", "Switch back to the launcher that came with the unit"), pill(Lang.t("เปลี่ยน", "Change"), look.soft, look.ink,
@@ -2502,7 +2593,11 @@ public class MainActivity extends Activity {
     }
 
     /** 3-install.cmd turns on Android's window support; some units have it built in. */
-    private boolean windowsAllowed() {
+    private boolean windowsAllowed() { return windowsOn() && prefs.getInt("windowsOffIn", -1) != boot(); }
+
+    private int boot() { return Settings.Global.getInt(getContentResolver(), Settings.Global.BOOT_COUNT, 0); }
+
+    private boolean windowsOn() {
         return Settings.Global.getInt(getContentResolver(), "enable_freeform_support", 0) == 1
                 || getPackageManager().hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT);
     }
@@ -2914,7 +3009,7 @@ public class MainActivity extends Activity {
     }
 
     private void openPlayer() {
-        if (!listening) { open(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); return; }
+        if (!listening) { askMusic(); return; }
         App chosen = find(musicId());
         if (chosen != null) { launch(chosen.component); return; }
         Intent i = media == null ? null : getPackageManager().getLaunchIntentForPackage(media.getPackageName());
