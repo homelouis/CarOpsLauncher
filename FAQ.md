@@ -77,6 +77,10 @@ Press Home. If it happens again, read the crash log with the command above, swit
 
 The Q11 opens the navigation app again if it was the last app when the engine went off, and up to version 2026.12.29.0857 the map in the card counted as one. Update CarOps. If you turned the car off with the map full screen, the unit may still do this: press Home, and the map goes back to its card within a few seconds.
 
+### Only the map is left after an update (อัปเดตแล้วเหลือแต่แผนที่)
+
+Press Home once, and CarOps comes back with the map in its card. Android 10 and 11 close CarOps to install the update and then keep it from opening itself. Versions after 2026.12.29.1209 come back by themselves, starting with the update after the one that brings the fix. This needs access to notifications, the same access that shows your music. The Android settings page behind the install question is part of the fix.
+
 ### The map covers the clock or the speedometer on a Xiaomi or Redmi tablet
 
 These tablets use the place CarOps gives the map window but choose the size themselves, and CarOps cannot see that. Update CarOps: from 29 December 2026 the map card on Xiaomi, Redmi and POCO devices has an Open map (เปิดแผนที่) button that opens the map full screen. On an older version, turn off Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด). The same switch turns the map in the card back on.

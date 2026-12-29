@@ -181,6 +181,7 @@ public class MainActivity extends Activity {
 
     // A newer release covers Home until it is installed or skipped for a day, but only while the car is parked.
     private Update update;
+    private boolean behind; // See pageBehind().
     private boolean updateShown, checking, installing, askedAgain, openUpdate; // openUpdate: the driver opened the update page, so it need not wait until the car is parked.
     private long nextCheck, movedAt;
 
@@ -189,7 +190,9 @@ public class MainActivity extends Activity {
             int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent ask = i.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (ask != null) startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                if (ask == null) return;
+                pageBehind();
+                startActivity(ask.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                 return;
             }
             if (status == PackageInstaller.STATUS_SUCCESS) return; // Android restarts us.
@@ -300,7 +303,7 @@ public class MainActivity extends Activity {
         refreshWeather();
         started = true;
         if (hunt != null) huntEnds();
-        if (prefs.getBoolean("parkedHome", false)) prefs.edit().remove("parkedHome").apply(); // Home is back.
+        if (prefs.getBoolean("parkedHome", false) || prefs.contains("updating")) prefs.edit().remove("parkedHome").remove("updating").apply(); // Home is back.
         handler.post(driving);
         leftAt = 0;
         if (openedApp != null) {
@@ -654,8 +657,23 @@ public class MainActivity extends Activity {
         });
     }
 
+    /**
+     * Android 10 and 11 close us to install the update, and with a map window open they show that map and no home screen. Updated.goHome() may
+     * come back only with access to notifications and while an app of the system itself can be seen, so put one behind the question.
+     */
+    private void pageBehind() {
+        if (!OLD_WINDOWS || Build.VERSION.SDK_INT < 29 || !listening || !canDock() || mapTask() == 0) return;
+        try {
+            startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+            behind = true;
+            prefs.edit().putString("updating", Update.current(this)).apply();
+        } catch (RuntimeException e) { Log.w("CarOps", "settings", e); }
+    }
+
     private void installEnded() {
         installing = false;
+        if (behind) comeToFront();
+        behind = false;
         say(Lang.t("ยังไม่ได้อัปเดต", "Not updated"));
         build();
     }

@@ -23,6 +23,12 @@ public class MediaAccessService extends NotificationListenerService {
         registerReceiver(light, new IntentFilter(Intent.ACTION_SCREEN_ON));
     }
 
+    /** After an update Updated may have asked before Android had started this service, and only this service gives the right to open Home. */
+    @Override public void onListenerConnected() {
+        String from = getSharedPreferences("home", MODE_PRIVATE).getString("updating", null);
+        if (from != null && !from.equals(Update.current(this))) Updated.goHome(this); // The same version: the driver has not answered yet.
+    }
+
     /** Without this the unit can wake up with an empty list of recent apps. */
     private void back() {
         if (getSharedPreferences("home", MODE_PRIVATE).getBoolean("parkedHome", false)) Updated.goHome(this);

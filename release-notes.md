@@ -1,11 +1,13 @@
 ## ไทย
-- แก้ Google Maps เปิดเต็มจอเองตอนสตาร์ทรถบนจอ Q11 ตอนนี้เข้าหน้า CarOps พร้อมแผนที่ในการ์ด
-- แก้แผนที่ไม่กลับเข้าการ์ด เหลือแต่ปุ่ม "เปิดแผนที่" หลังมีแอปอื่นหรือตัวเครื่องเปิดแผนที่เต็มจอไว้
+- แก้อัปเดตแอปเสร็จแล้วเหลือแต่แผนที่ ไม่กลับหน้า CarOps บนจอ Android 10 และ 11 เช่น Q11
 
-ถ้าดับรถตอนเปิดแผนที่เต็มจออยู่ ตัวเครื่องอาจเปิดแผนที่เต็มจอให้ตอนสตาร์ท กด Home แผนที่จะกลับเข้าการ์ด
+ตัวแก้เริ่มทำงานตั้งแต่การอัปเดตครั้งถัดไป ถ้ารอบนี้เหลือแต่แผนที่ ให้กด Home หนึ่งครั้ง
+ต่อไประหว่างติดตั้งจะเห็นหน้าตั้งค่าของ Android อยู่ด้านหลัง เป็นเรื่องปกติ
+ต้องเปิดสิทธิ์เข้าถึงการแจ้งเตือนให้ CarOps ซึ่งเป็นสิทธิ์เดียวกับที่ใช้แสดงเพลง
 
 ## English
-- Fixed: Google Maps opened full screen by itself when the car started, on the Q11. You now get CarOps with the map in its card
-- Fixed: the map did not return to its card and only an "Open map" button was left, after another app or the unit had opened the map full screen
+- Fixed: after an update only the map was left and CarOps did not come back, on Android 10 and 11 units such as the Q11
 
-If you turn the car off with the map full screen, the unit may open it that way again. Press Home to put it back in its card
+The fix works from the next update on. If only the map is left this time, press Home once
+From then on you will see the Android settings page behind the install question. That is normal
+CarOps needs access to notifications for this, the same access that shows your music
