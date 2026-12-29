@@ -225,6 +225,7 @@ public class MainActivity extends Activity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         prefs = getSharedPreferences("home", MODE_PRIVATE);
+        mapFails = mapGone();
         audio = getSystemService(AudioManager.class);
         sessions = getSystemService(MediaSessionManager.class);
         care = new Care(prefs);
@@ -295,10 +296,27 @@ public class MainActivity extends Activity {
         this.top = top;
         if (!top || !started) return;
         long now = SystemClock.uptimeMillis();
-        // Android sometimes lifts Home over the map after a touch. Without a touch, maps itself closed: do not loop.
-        if (mapShown && now - mapDockedAt < 5000 && now - touchedAt > 1500) { if (++mapReturns >= 4) stopDocking(); } else mapReturns = 0;
+        // Android sometimes lifts Home over the map after a touch. Without a touch, the window went away by itself: do not loop.
+        if (mapShown) { if (now - mapDockedAt < 5000 && now - touchedAt > 1500) mapWentAway(false); else mapReturns = 0; }
         mapShown = false;
         dockMapSoon();
+    }
+
+    /** Some units put the map window away as soon as it opens. Trying again and again would only make the card flash. */
+    private void mapWentAway(boolean home) {
+        mapReturns++;
+        if (page == SPLIT || prefs.getBoolean("mapStays", false)) { if (mapReturns >= 4) stopDocking(); return; }
+        if (!home || mapReturns > 1) prefs.edit().putBoolean("mapPlain", true).apply(); // From now on open it without the probes, in case they are what hides it.
+        if (mapReturns < 3) return;
+        prefs.edit().putBoolean("mapPlain", false).putLong("mapGone", installedAt()).apply();
+        stopDocking();
+    }
+
+    /** The map never stayed in the card on this unit. An update of CarOps or the switch in Settings tries again. */
+    private boolean mapGone() { return prefs.getLong("mapGone", 0) == installedAt(); }
+
+    private long installedAt() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).lastUpdateTime; } catch (PackageManager.NameNotFoundException e) { return -1; }
     }
 
     @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
@@ -340,6 +358,7 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         if (intent.getBooleanExtra("stay", false)) return; // Sent by coverMap().
+        if (mapShown && !prefs.getBoolean("mapStays", false) && SystemClock.uptimeMillis() - mapDockedAt < 2500) mapWentAway(true); // Once may be the driver, but not that fast every time.
         mapShown = false; // Home now lies on top of the map window.
         leftAt = 0;
         go(HOME);
@@ -363,7 +382,7 @@ public class MainActivity extends Activity {
         boolean same = page == to && !quick && !openUpdate;
         openUpdate = false;
         if (to != HOME || page == SPLIT) coverMap();
-        if (page == SPLIT && to != SPLIT) mapFails = false; // That was about the two apps, not the map card.
+        if (page == SPLIT && to != SPLIT) mapFails = mapGone(); // That was about the two apps, not the map card.
         page = to;
         quick = false;
         if (!same) build();
@@ -382,7 +401,11 @@ public class MainActivity extends Activity {
         else e.putString(key, (String) v);
         e.apply();
         if (key.equals("music")) connectMedia();
-        if (key.equals("embed") || key.equals("nav")) mapFails = false; // Try again.
+        if (key.equals("embed") || key.equals("nav")) { // Try again.
+            prefs.edit().remove("mapGone").remove("mapPlain").remove("mapStays").apply();
+            mapFails = false;
+            mapReturns = 0;
+        }
         build();
     }
 
@@ -1427,7 +1450,7 @@ public class MainActivity extends Activity {
                 break;
             case "map":
                 row(c, Lang.t("แอปแผนที่", "Map app"), mapName(), pill(Lang.t("เลือกแอป", "Choose app"), look.soft, look.ink, v -> { slot = MAP_SLOT; section = "apps"; build(); }), -2, 64);
-                row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอเมื่อแตะการ์ด", "If off, tapping the card opens the map full screen") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"), toggle("embed"), 104, 60);
+                row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), mapGone() ? Lang.t("เครื่องนี้ปิดหน้าต่างแผนที่เอง ปิดแล้วเปิดสวิตช์เพื่อลองใหม่", "This unit closes the map window. Turn off and on to try again") : windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอเมื่อแตะการ์ด", "If off, tapping the card opens the map full screen") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"), toggle("embed"), 104, 60);
                 row(c, Lang.t("แสดงอากาศ", "Show weather"), Lang.t("ส่งตำแหน่งโดยประมาณไปที่ Open-Meteo", "Sends your approximate location to Open-Meteo"), toggle("wx"), 104, 60);
                 row(c, Lang.t("แสดงค่าฝุ่น PM2.5", "Show PM2.5 dust"), Dust.known(prefs) ? Dust.value(prefs) + " " + Dust.text(prefs) + ", " + Dust.source(prefs) : Lang.t("เฉลี่ย 24 ชม. จากสถานีวัดของ Air4Thai ที่ใกล้รถที่สุด", "24-hour average from the nearest Air4Thai station"), toggle("pm"), 104, 60);
                 break;
@@ -2213,11 +2236,11 @@ public class MainActivity extends Activity {
     /** Apps that are half of a pair. Kept over a restart, because Android keeps their windows too. */
     private java.util.Set<String> windowed() { return new java.util.HashSet<>(prefs.getStringSet("windowed", java.util.Collections.emptySet())); }
 
-    /** Notes the task number before it, so that this app can become a window later. Opens it anyway if the probe is slow. */
-    private void openNoted(Intent i, String app, Runnable then) {
+    /** Notes the task number before it, so that this app can become a window later. Opens it anyway if the probe is slow. Then gets the number of its task if that is a new one, or 0. */
+    private void openNoted(Intent i, String app, IntConsumer then) {
         leave();
         boolean[] done = {false};
-        Runnable late = () -> { if (!done[0]) { done[0] = true; if (open(i) && then != null) then.run(); } };
+        Runnable late = () -> { if (!done[0]) { done[0] = true; if (open(i) && then != null) then.accept(0); } };
         handler.postDelayed(late, 400);
         probe(before -> {
             if (done[0]) return;
@@ -2227,7 +2250,7 @@ public class MainActivity extends Activity {
             openedAfter = before;
             openedProbe = probes;
             if (!open(i)) openedApp = null;
-            else if (then != null) then.run();
+            else if (then != null) then.accept(before + 1);
         });
     }
 
@@ -2270,7 +2293,7 @@ public class MainActivity extends Activity {
     private void openMaps() {
         Intent i = getPackageManager().getLaunchIntentForPackage(mapPackage());
         if (i == null) { say(Lang.t("ไม่เจอในเครื่อง: ", "Not found: ") + mapName()); return; }
-        mapFails = false; // Try again: maps may have been closed since.
+        mapFails = mapGone(); // Try again: maps may have been closed since.
         if (!canDock()) { openFull(i); return; }
         go(HOME);
         mapShown = false;
@@ -2283,7 +2306,10 @@ public class MainActivity extends Activity {
         if (!windowsAllowed()) { open(i); return; }
         int task = mapTask();
         Rect all = onScreen(stage);
-        openNoted(i, mapPackage(), task == 0 ? null : () -> moveTask(task, all, FULL));
+        openNoted(i, mapPackage(), fresh -> {
+            if (task > 0) moveTask(task, all, FULL);
+            if (fresh > 0 && fresh != task) moveTask(fresh, all, FULL); // Even a new task gets the old small size back.
+        });
     }
 
     /** 3-install.cmd turns on Android's window support; some units have it built in. */
@@ -2324,7 +2350,8 @@ public class MainActivity extends Activity {
         // Once for several causes at the same time. The window keeps its first size, so wait until the unit's own bars
         // have settled; right after start-up they come late.
         long settle = SystemClock.elapsedRealtime() < 90000 ? 6000 : 600;
-        handler.postDelayed(dockMap, Math.max(120, resizedAt + settle - SystemClock.uptimeMillis()));
+        // Android shifts a new window that would exactly cover one that is still closing.
+        handler.postDelayed(dockMap, Math.max(mapReturns > 0 ? 1200 : 120, resizedAt + settle - SystemClock.uptimeMillis()));
     }
 
     /** In some themes the shortcuts open where the map lies. */
@@ -2345,10 +2372,12 @@ public class MainActivity extends Activity {
         if (mapShown && at.equals(mapAt)) return;
         Intent i = getPackageManager().getLaunchIntentForPackage(mapPackage());
         if (i == null) return;
-        place(mapPackage(), i, at, null);
+        boolean sameSize = mapAt.isEmpty() || mapAt.equals(at); // Only place() can give an open window another size.
+        if (sameSize && prefs.getBoolean("mapPlain", false)) startMap(i, at); else place(mapPackage(), i, at, null);
         mapAt.set(at);
         mapShown = true;
-        mapDockedAt = SystemClock.uptimeMillis();
+        long docked = mapDockedAt = SystemClock.uptimeMillis();
+        handler.postDelayed(() -> { if (mapShown && !top && mapDockedAt == docked) prefs.edit().putBoolean("mapStays", true).apply(); }, 5000);
     }
 
     private void dockSplit() {

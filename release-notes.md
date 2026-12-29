@@ -4,6 +4,7 @@
 - จัดหน้าจอตามสัดส่วนของจอ: จอแนวตั้งมีการวางของตัวเองครบทุกธีม แผนที่อยู่บนเต็มความกว้าง และแบ่งจอเป็นบนกับล่าง
 - จอยาวพิเศษ แผนที่ในธีมดั้งเดิมกว้างขึ้น และภาพพื้นหลังไม่ยืดเป็นเส้นที่ขอบ
 - จอ 4:3 ชื่อแอปบนแถบล่างไม่โดนตัด
+- แก้แผนที่กระพริบบนบางเครื่องที่ปิดหน้าต่างแผนที่เอง ตอนนี้แตะแล้วเปิดแผนที่เต็มจอแทน
 
 ## English
 - Mix your own car colour: Settings > Car and road, tap the rainbow dot and move the sliders. Works with every car
@@ -11,3 +12,4 @@
 - The layout now follows the shape of your screen: every theme has its own upright version, with the map across the top and split screen as top and bottom
 - Extra wide screens: a wider map in the Classic theme, and no more streaks at the edges of the background
 - 4:3 screens: app names in the bottom bar are no longer cut off
+- Fixed: the map card kept flashing on units that close the map window. Tapping it now opens the map full screen

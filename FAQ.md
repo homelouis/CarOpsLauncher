@@ -81,6 +81,10 @@ These tablets use the place CarOps gives the map window but choose the size them
 
 Versions up to 2026.12.29.0437 could do this when another page or app was opened right after going Home, or with an app that was used in split screen before. Press Home, wait a second and open it again, and update CarOps. If it still happens after the update, ask for the model of the unit and which page or app was opened. On some devices, such as Xiaomi tablets, windows may always float on top: turn off Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด).
 
+### The map card flashes white and the map never stays (แผนที่กระพริบ)
+
+Some units close the map window right after it opens. Versions up to 2026.12.29.0606 opened it again and again, and once more after every tap. Update CarOps: it now tries a few times, once, and then keeps the Open map (เปิดแผนที่) button, which opens the map full screen. Until then, turn off Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด). Turning that switch off and on makes CarOps try the card again. Ask for the model of the unit and its Android version, and report them in GitHub issues.
+
 ### The map moved to the right of its card after pressing Back
 
 Versions up to 2026.12.29.0606 did this: Back closes the map app, and CarOps opened it again a little beside its place. Update CarOps. Until then, restart the unit.
