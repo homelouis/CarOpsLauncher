@@ -1593,7 +1593,7 @@ public class MainActivity extends Activity {
         header(sheet, helpMusic ? Lang.t("เปิดสิทธิ์ควบคุมเพลง", "Turn on music control") : Lang.t("เปิดโหมดหน้าต่าง", "Turn on window mode"));
         LinearLayout card = box(true);
         card.setPadding(px(32), px(14), px(32), px(14));
-        backdrop.applyGlass(card, 30, 0);
+        backdrop.applyGlass(card, 30, look.sheet); // Readable with the glass set to clear, too.
         LinearLayout list = box(true);
         card.addView(scroll(list), size(-1, 0, 1));
         sheet.addView(card, size(-1, 0, 1));
