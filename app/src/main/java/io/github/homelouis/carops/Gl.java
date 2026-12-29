@@ -101,13 +101,7 @@ final class Gl {
         if (p != null || missing.contains(file) || !loading.add(file)) return p;
         try {
             worker.execute(() -> {
-                Bitmap b = null;
-                try (InputStream in = assets.open("scene/" + file)) {
-                    BitmapFactory.Options o = new BitmapFactory.Options();
-                    o.inPremultiplied = false; // The shaders multiply by alpha themselves.
-                    b = BitmapFactory.decodeStream(in, null, o);
-                } catch (IOException | OutOfMemoryError e) { android.util.Log.w("CarOps", "picture " + file, e); }
-                Bitmap read = b;
+                Bitmap read = decode(file);
                 onGl.accept(() -> {
                     if (dead) { if (read != null) read.recycle(); return; }
                     loading.remove(file);
@@ -118,6 +112,31 @@ final class Gl {
             });
         } catch (RejectedExecutionException e) { loading.remove(file); }
         return null;
+    }
+
+    /** A name such as "civic-#1D4F9E.webp" is a car in the driver's own colour. */
+    private Bitmap decode(String file) {
+        int own = file.indexOf('#');
+        try {
+            if (own < 0) return decode(file, false);
+            String car = file.substring(0, own);
+            Bitmap white = decode(car + "white.webp", true), black = decode(car + "black.webp", false);
+            CarPaint.mix(white, black, CarPaint.rgb(file.substring(own, own + 7)));
+            black.recycle();
+            return white;
+        } catch (IOException | RuntimeException | OutOfMemoryError e) {
+            android.util.Log.w("CarOps", "picture " + file, e);
+            return own < 0 ? null : decode(file.substring(0, own) + "grey.webp"); // Too little memory for two sheets: better a grey car than none.
+        }
+    }
+
+    private Bitmap decode(String file, boolean mutable) throws IOException {
+        try (InputStream in = assets.open("scene/" + file)) {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inPremultiplied = false; // The shaders multiply by alpha themselves.
+            o.inMutable = mutable;
+            return BitmapFactory.decodeStream(in, null, o);
+        }
     }
 
     static Picture upload(Bitmap b, int wrapX, int wrapY) {

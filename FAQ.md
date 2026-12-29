@@ -81,6 +81,10 @@ These tablets use the place CarOps gives the map window but choose the size them
 
 Versions up to 2026.12.29.0437 could do this when another page or app was opened right after going Home, or with an app that was used in split screen before. Press Home, wait a second and open it again, and update CarOps. If it still happens after the update, ask for the model of the unit and which page or app was opened. On some devices, such as Xiaomi tablets, windows may always float on top: turn off Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด).
 
+### The map moved to the right of its card after pressing Back
+
+Versions up to 2026.12.29.0606 did this: Back closes the map app, and CarOps opened it again a little beside its place. Update CarOps. Until then, restart the unit.
+
 ### The map lies in the wrong place after changing the theme
 
 CarOps can only move a map window that it opened itself. Restart the unit, and CarOps opens the map in the right place.
@@ -205,6 +209,8 @@ Shortcuts > Car settings (ทางลัด > ตั้งค่ารถ).
 ### Change the theme, the car or the background
 
 Settings > Theme, Car and road, or Background (ตั้งค่า > ธีม, รถและถนน, พื้นหลัง). Any background works with any theme.
+
+For a colour of your own, tap the rainbow dot next to the five colours in Car and road (รถและถนน), then move the three sliders. Every car can have it, and it stays after a restart. If the car turns grey instead, the unit had too little free memory: choose one of the five colours.
 
 ### My steering wheel is on the left
 

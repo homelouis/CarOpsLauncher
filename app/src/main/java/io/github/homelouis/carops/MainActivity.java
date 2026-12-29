@@ -18,6 +18,7 @@ import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Color;
 import android.graphics.ImageDecoder;
 import android.graphics.Outline;
 import android.graphics.Rect;
@@ -348,6 +349,7 @@ public class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (openUpdate) { openUpdate = false; build(); }
         else if (page == SPLIT && picking >= 0 && splitApp(0) != null && splitApp(1) != null) pickFor(-1);
+        else if (page == SETTINGS && section.equals("paint")) { section = "road"; build(); }
         else if (page != HOME || quick) go(HOME); // Home never exits.
     }
 
@@ -1359,7 +1361,7 @@ public class MainActivity extends Activity {
         LinearLayout body = box(false);
         LinearLayout nav = box(true);
         for (String[] s : sections) {
-            boolean on = s[0].equals(section);
+            boolean on = s[0].equals(section) || s[0].equals("road") && section.equals("paint");
             TextView t = pill(s[1], on ? look.accent : 0, on ? look.onAccent : look.ink, v -> { section = s[0]; build(); });
             t.setGravity(Gravity.CENTER_VERTICAL);
             t.setSelected(on);
@@ -1395,6 +1397,7 @@ public class MainActivity extends Activity {
                 break;
             case "theme": themes(c); break;
             case "road": roadSettings(c); break;
+            case "paint": paintSettings(c); break;
             case "bg": backgrounds(c); break;
             case "apps": appEditor(c); break;
             case "care":
@@ -1758,6 +1761,17 @@ public class MainActivity extends Activity {
             paints.addView(dot, size(60, 60, 0));
             gap(paints, 16);
         }
+        View own = new OwnDot(CarPaint.rgb(prefs.getString("carPaint", "#000000")), CarPaint.own(colour), prefs.contains("carPaint"));
+        own.setSelected(CarPaint.own(colour));
+        own.setContentDescription(Lang.t("เลือกสีเอง", "Colour: your own"));
+        int now = java.util.Arrays.asList(colours).indexOf(colour);
+        own.setOnClickListener(v -> {
+            String start = prefs.getString("carPaint", CarPaint.name(now < 0 ? paint[4] : paint[now])); // The first time, go on from the colour the car has.
+            prefs.edit().putString("carPaint", start).putString("carColour", start).apply();
+            section = "paint";
+            build();
+        });
+        paints.addView(own, size(60, 60, 0));
         paints.addView(new Space(this), size(0, 1, 1));
         boolean road = background().equals("road");
         paints.addView(pill(road ? Lang.t("ลองขับ 45 วินาที", "Test drive, 45 seconds") : Lang.t("ใช้พื้นหลังถนน", "Use the road background"), look.accent, look.onAccent, v -> {
@@ -1773,6 +1787,146 @@ public class MainActivity extends Activity {
         row(list, Lang.t("ฟ้ากลางคืน", "Night sky"), Lang.t("ฉากหลังตอนกลางคืนที่ฝนไม่ตก", "What you see on a clear night"), segments("nightSky", "city", false, "city", Lang.t("เมือง", "City"), "stars", Lang.t("ดาว", "Stars"), "moon", Lang.t("พระจันทร์", "Moon")), -2, 66);
         row(list, Lang.t("พื้นหลังเคลื่อนไหว", "Moving background"), Lang.t("รถจอด ถนนจะหยุดเองเสมอ", "The road always stops when the car stops"), motion(), -2, 66);
     }
+
+    /** The driver's own colour: the car as it will look, and three sliders. */
+    private void paintSettings(LinearLayout c) {
+        float[] hsv = new float[3];
+        Color.colorToHSV(0xFF000000 | CarPaint.rgb(prefs.getString("carPaint", "#1D4F9E")), hsv);
+        LinearLayout top = box(false);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.addView(text(Lang.t("สีรถของคุณ", "Your own colour"), 26, look.ink, true), size(0, -2, 1));
+        top.addView(pill(Lang.t("เสร็จ", "Done"), look.accent, look.onAccent, v -> { section = "road"; build(); }), size(-2, 64, 0));
+        c.addView(top, size(-1, 76, 0));
+        PaintView pic = new PaintView();
+        c.addView(pic, size(-1, 0, 1));
+        Tint[] tints = {new Tint(), new Tint(), new Tint()};
+        String[] names = {Lang.t("สี", "Colour"), Lang.t("ความสด", "Strength"), Lang.t("ความสว่าง", "Brightness")};
+        int[] most = {360, 100, 100}, at = {Math.round(hsv[0]), Math.round(hsv[1] * 100), Math.round(hsv[2] * 100)};
+        SeekBar[] bars = new SeekBar[3];
+        Runnable show = () -> {
+            int rgb = Color.HSVToColor(hsv);
+            pic.paint(rgb);
+            tints[0].set(0xFFFF0000, 0xFFFFFF00, 0xFF00FF00, 0xFF00FFFF, 0xFF0000FF, 0xFFFF00FF, 0xFFFF0000);
+            tints[1].set(Color.HSVToColor(new float[]{hsv[0], 0, hsv[2]}), Color.HSVToColor(new float[]{hsv[0], 1, hsv[2]}));
+            tints[2].set(0xFF000000, Color.HSVToColor(new float[]{hsv[0], hsv[1], 1}));
+            int[] knobs = {Color.HSVToColor(new float[]{hsv[0], 1, 1}), rgb, rgb};
+            for (int i = 0; i < 3; i++) if (bars[i] != null) ((GradientDrawable) bars[i].getThumb()).setColor(knobs[i]);
+        };
+        for (int i = 0; i < 3; i++) {
+            int n = i;
+            SeekBar s = bars[i] = slider(most[i], at[i], v -> {
+                hsv[n] = n == 0 ? v % 360 : v / 100f;
+                if (n == 0 && hsv[1] < .15f) { // On white, grey or black this slider would do nothing.
+                    hsv[1] = .8f;
+                    hsv[2] = Math.max(.6f, hsv[2]);
+                    for (int k = 1; k < 3; k++) bars[k].setProgress(Math.round(hsv[k] * 100));
+                }
+                show.run();
+                String rgb = CarPaint.name(Color.HSVToColor(hsv));
+                prefs.edit().putString("carPaint", rgb).putString("carColour", rgb).apply();
+            });
+            s.setProgressDrawable(tints[i]);
+            c.addView(sliderRow(names[i], s), size(-1, 72, 0));
+        }
+        show.run();
+    }
+
+    /** A slider's track that shows what it changes. */
+    private final class Tint extends Drawable {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private int[] colours = {0, 0};
+        void set(int... c) { colours = c; shade(); invalidateSelf(); }
+        private void shade() {
+            Rect b = getBounds();
+            p.setShader(new android.graphics.LinearGradient(b.left + px(22), 0, Math.max(b.left + px(22) + 1, b.right - px(22)), 0, colours, null, android.graphics.Shader.TileMode.CLAMP));
+        }
+        @Override protected void onBoundsChange(Rect b) { shade(); }
+        @Override public void draw(android.graphics.Canvas c) {
+            Rect b = getBounds();
+            float r = px(10), y = b.exactCenterY();
+            c.drawRoundRect(b.left, y - r, b.right, y + r, r, r, p);
+        }
+        @Override public void setAlpha(int a) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** All colours in a ring, and the chosen one in it. */
+    private final class OwnDot extends View {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final int rgb;
+        private final boolean on, chosen;
+        OwnDot(int rgb, boolean on, boolean chosen) { super(MainActivity.this); this.rgb = 0xFF000000 | rgb; this.on = on; this.chosen = chosen; }
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float m = getWidth() / 2f, edge = on ? px(8) : 0;
+            if (on) {
+                p.setStyle(android.graphics.Paint.Style.STROKE);
+                p.setStrokeWidth(px(5));
+                p.setColor(look.accent);
+                c.drawCircle(m, m, m - px(2.5f), p);
+                p.setStyle(android.graphics.Paint.Style.FILL);
+            }
+            p.setShader(new android.graphics.SweepGradient(m, m, new int[]{0xFFF0483E, 0xFFF5B83D, 0xFF5CC46A, 0xFF35B8D6, 0xFF4A6CF0, 0xFFB954E0, 0xFFF0483E}, null));
+            c.drawCircle(m, m, m - edge, p);
+            p.setShader(null);
+            if (!chosen) return;
+            p.setColor(rgb);
+            c.drawCircle(m, m, m - edge - px(on ? 6 : 9), p);
+        }
+    }
+
+    /** The chosen car in any colour, at once. */
+    private final class PaintView extends View {
+        private final String car = prefs.getString("car", "civic");
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG);
+        private int[] white, black, mixed;
+        private Bitmap pic;
+        private int rgb;
+
+        PaintView() {
+            super(MainActivity.this);
+            setContentDescription(Lang.t("ตัวอย่างสีรถ", "Your car in this colour"));
+            pictures.execute(() -> {
+                try {
+                    int[] w = part("white"), b = part("black");
+                    handler.post(() -> { white = w; black = b; paint(rgb); });
+                } catch (java.io.IOException | RuntimeException | OutOfMemoryError e) { Log.w("CarOps", "colour preview", e); }
+            });
+        }
+
+        /** The car straight from behind: the seventh of the pictures on its sheet. */
+        private int[] part(String colour) throws java.io.IOException {
+            try (java.io.InputStream in = getAssets().open("scene/" + car + "-" + colour + ".webp")) {
+                android.graphics.BitmapRegionDecoder d = android.graphics.BitmapRegionDecoder.newInstance(in, false);
+                Bitmap b = d.decodeRegion(new Rect(2 * 780 + LEFT, 600 + TOP, 2 * 780 + LEFT + WIDE, 600 + TOP + HIGH), null);
+                d.recycle();
+                int[] out = new int[WIDE * HIGH];
+                b.getPixels(out, 0, WIDE, 0, 0, WIDE, HIGH);
+                b.recycle();
+                for (int i = 0; i < out.length; i++) { // The shadow is wider than this part, so let it fade out towards the edges.
+                    int x = i % WIDE, edge = Math.min(Math.min(x, WIDE - 1 - x), HIGH - 1 - i / WIDE);
+                    if (edge < 60) out[i] = out[i] & 0xFFFFFF | (out[i] >>> 24) * edge / 60 << 24;
+                }
+                return out;
+            }
+        }
+
+        void paint(int rgb) {
+            this.rgb = rgb;
+            if (white == null) return;
+            if (pic == null) { pic = Bitmap.createBitmap(WIDE, HIGH, Bitmap.Config.ARGB_8888); mixed = new int[WIDE * HIGH]; }
+            CarPaint.mix(white, black, mixed, mixed.length, rgb, 1.5f - .3f * CarPaint.pale(CarPaint.name(rgb))); // As bright as on the road by day.
+            pic.setPixels(mixed, 0, WIDE, 0, 0, WIDE, HIGH);
+            invalidate();
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            if (pic == null) return;
+            float k = Math.min(getWidth() / (float) WIDE, getHeight() / (float) HIGH), x = (getWidth() - WIDE * k) / 2, y = (getHeight() - HIGH * k) / 2;
+            c.drawBitmap(pic, null, new android.graphics.RectF(x, y, x + WIDE * k, y + HIGH * k), p);
+        }
+    }
+    private static final int LEFT = 60, TOP = 55, WIDE = 660, HIGH = 490;
 
     private void credits() {
         String text;
@@ -2227,7 +2381,7 @@ public class MainActivity extends Activity {
         int task = prefs.getInt("task:" + app, 0);
         if (after - before == 2) {
             prefs.edit().putInt("task:" + app, before + 1).apply();
-            if (page == SPLIT || Build.VERSION.SDK_INT < 30) shrinkMap(before + 1, at, page, mine); // Android shifts a new window that would exactly cover an older one.
+            shrinkMap(before + 1, at, page, mine); // Android shifts a new window that would exactly cover an older one, even one that Back is just closing.
         } else if (after - before == 1 && task > 0) {
             // It was open already, perhaps in full or in the place of another theme. The first call makes it a window, the second sets its size.
             int on = page;

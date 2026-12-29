@@ -305,7 +305,7 @@ final class Road {
         GLES30.glUniform2f(quad.at("f"), n, at - n);
         float[] turned = TURNED[Math.max(0, LiveView.CARS.indexOf(car))];
         GLES30.glUniform3f(quad.at("k"), turned[0] / 600, turned[1] / 600, turned[2] / 780);
-        float g = carGain * (colour.equals("white") ? 1 - .28f * in01(carGain - .9f) : 1) + flash * .7f, low = sunUp * sunLow * (colour.equals("white") ? .2f : .45f);
+        float pale = CarPaint.pale(colour), g = carGain * (1 - .28f * pale * in01(carGain - .9f)) + flash * .7f, low = sunUp * sunLow * (.45f - .25f * pale);
         put(3, x, y, CAR_W, CAR_H, tint[0] * g + low * sun[0], tint[1] * g + low * sun[1], tint[2] * g + low * sun[2], 1);
         if (lights == null || brake < .01f) return;
         Gl.bind(1, lights);
