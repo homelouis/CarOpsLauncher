@@ -256,7 +256,7 @@ Settings > Look > Steering wheel (ตั้งค่า > หน้าตา > �
 
 ### The moving background is slow, hot or distracting
 
-Settings > Theme > Moving background (ตั้งค่า > ธีม > พื้นหลังเคลื่อนไหว): choose Gentle or Off. CarOps also draws fewer pixels by itself when the unit cannot keep up. If the unit cannot show it at all, CarOps falls back to a plain background; choosing a moving one again makes it try again.
+Settings > Theme > Moving background (ตั้งค่า > ธีม > พื้นหลังเคลื่อนไหว): choose Gentle or Off. On a unit with 4 GB of memory or less, or one that lags, also turn on Settings > Look > Lite mode (ตั้งค่า > หน้าตา > โหมดไลท์), in versions after v2026.12.29.1227. It uses less memory and draws half the frames, and the car is a little less sharp. It is off until you turn it on. CarOps also draws fewer pixels by itself when the unit cannot keep up. If the unit cannot show it at all, CarOps falls back to a plain background; choosing a moving one again makes it try again.
 
 ### The road bends the wrong way, or not at all
 

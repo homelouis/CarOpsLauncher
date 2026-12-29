@@ -1604,7 +1604,7 @@ public class MainActivity extends Activity {
                 row(c, Lang.t("ความทึบของกระจก", "Glass opacity"), Lang.t("ทึบขึ้นจะอ่านง่ายตอนแดดแรง", "Higher is easier to read in bright sun"), glassSlider(), 440, 56);
                 row(c, Lang.t("แสงพื้นหลังตามความเร็ว", "Background glow follows speed"), Lang.t("ใช้กับพื้นหลังมาตรวัดและวงแหวน", "For the gauge and rings backgrounds"), toggle("glow"), 104, 60);
                 row(c, Lang.t("พื้นหลังเคลื่อนไหว", "Moving background"), Lang.t("เบาๆ จะขยับช้าลงและไม่มีฟ้าแลบ", "Gentle is slower and has no lightning"), motion(), -2, 66);
-                row(c, Lang.t("โหมดเครื่องแรมน้อย", "Low memory mode"), Lang.t("เปิดเมื่อจอหน่วง ภาพรถคมน้อยลงเล็กน้อยและขยับถี่น้อยลง", "Turn on if the screen lags. The car is a little less sharp and moves with fewer frames"), toggle("lowMemory", false), 104, 60);
+                row(c, Lang.t("โหมดไลท์", "Lite mode"), Lang.t("เปิดเมื่อจอหน่วง ใช้แรมน้อยลง แต่ภาพรถคมน้อยลงและขยับถี่น้อยลง", "Turn on if the screen lags. Less memory, less sharp car, fewer frames"), toggle("lowMemory", false), 104, 60);
                 break;
             case "theme": themes(c); break;
             case "road": roadSettings(c); break;
