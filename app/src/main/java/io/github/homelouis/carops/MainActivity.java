@@ -396,7 +396,7 @@ public class MainActivity extends Activity {
         boolean home = homeShown();
         String bg = background();
         boolean moving = LiveView.SCENES.contains(bg);
-        look = new Look(Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), prefs.getInt("glass", 4));
+        look = new Look(home ? Look.unit(w, h) : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), prefs.getInt("glass", 4));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(look.dark ? 0xFF17191C : 0xFFFBFCFD)); // Shows behind the top bar.
         // Dark icons on a light screen.
         if (Build.VERSION.SDK_INT >= 30) getWindow().getInsetsController().setSystemBarsAppearance(look.dark ? 0 : 8 | 16, 8 | 16);
@@ -425,7 +425,7 @@ public class MainActivity extends Activity {
             root.addView(sidePage(), new FrameLayout.LayoutParams(-1, -1));
         } else if (page == HOME) {
             Theme theme = Theme.of(prefs.getString("theme", "now"));
-            root.addView(theme.id.equals("now") ? home() : home(theme), new FrameLayout.LayoutParams(-1, -1));
+            root.addView(theme.id.equals("now") && !Look.tall(w, h) ? home() : home(theme), new FrameLayout.LayoutParams(-1, -1));
             if (quick) root.addView(quickPanel());
             dockMapSoon();
         } else if (page == SPLIT && picking < 0) {
@@ -509,6 +509,9 @@ public class MainActivity extends Activity {
             });
         });
     }
+
+    /** An upright screen: see Look.tall(). */
+    private boolean upright() { return Look.tall(root.getWidth(), root.getHeight()); }
 
     private boolean homeShown() { return page == HOME && !updateShown && !askSide; }
 
@@ -638,7 +641,8 @@ public class MainActivity extends Activity {
     private View home() {
         LinearLayout all = box(false);
         all.setPadding(px(28), px(8), px(28), px(24));
-        all.addView(mapCard(), size(330, -1, 0));
+        float spare = Math.max(0, root.getWidth() / look.u - 1250); // On a long screen the map gets more than half of it, not all for the music.
+        all.addView(mapCard(664), size(Math.round(330 + spare * .6f), -1, 0));
         gap(all, 20);
 
         LinearLayout right = box(true);
@@ -690,17 +694,21 @@ public class MainActivity extends Activity {
     /** The home screen of every theme but the classic one, which stretches in its own way. */
     private View home(Theme theme) {
         FrameLayout all = new FrameLayout(this);
-        float kx = root.getWidth() / look.u / 1250, ky = root.getHeight() / look.u / 696;
+        boolean tall = upright();
+        float high = root.getHeight() / look.u, kx = tall ? 1 : root.getWidth() / look.u / 1250, ky = tall ? 1 : high / 696;
+        List<Theme.Box> boxes = tall ? theme.tall(high) : theme.boxes;
+        boolean weather = false;
+        for (Theme.Box b : boxes) weather |= b.part.equals("weather");
         boolean arrive = enter && !prefs.getString("motion", "full").equals("off");
         enter = false;
         int n = 0;
-        for (Theme.Box b : theme.boxes) {
+        for (Theme.Box b : boxes) {
             if (b.part.equals("weather") && !prefs.getBoolean("wx", true)) continue;
             float w = b.w * kx, h = b.h * ky;
-            View v = b.part.equals("map") ? mapCard() : b.part.equals("gauge") ? gaugeCard(h, b.bare) : b.part.equals("clock") ? clockCard(w, h, b.bare, theme.has("weather"))
-                    : b.part.equals("weather") ? weatherCard(w) : b.part.equals("music") ? b.bare ? h > 150 ? musicStage() : musicLine() : musicCard(w, h) : dock(h > 130 ? 2 : 1, b.bare);
+            View v = b.part.equals("map") ? mapCard(h) : b.part.equals("gauge") ? gaugeCard(h, b.bare) : b.part.equals("clock") ? clockCard(w, h, b.bare, weather)
+                    : b.part.equals("weather") ? weatherCard(w) : b.part.equals("music") ? b.bare ? h > 150 ? musicStage() : musicLine() : musicCard(w, h) : dock(h > 160 ? 2 : 1, b.bare);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(w), px(h));
-            lp.leftMargin = px(b.x(left()) * kx);
+            lp.leftMargin = px(b.x(left(), tall ? 800 : 1250) * kx);
             lp.topMargin = px(b.y * ky);
             all.addView(v, lp);
             if (!arrive || b.part.equals("map")) continue; // The real map window must not chase a moving card.
@@ -739,11 +747,15 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private View mapCard() {
+    private View mapCard(float h) {
+        boolean docked = canDock() && getPackageManager().getLaunchIntentForPackage(mapPackage()) != null; // The map itself fills the card.
+        float room = h - (docked ? 24 : 108);
+        boolean flat = room < 190; // Too low for words under the arrow.
+        int round = Math.round(Math.max(80, Math.min(200, flat ? room - 24 : room - 100)));
         LinearLayout card = box(true);
         card.setPadding(px(12), px(12), px(12), px(12));
         backdrop.applyGlass(card, 30, 0);
-        LinearLayout body = box(true);
+        LinearLayout body = box(!flat);
         body.setGravity(Gravity.CENTER);
         press(body, look.soft, 20, v -> openMaps());
         mapWell = body;
@@ -753,17 +765,19 @@ public class MainActivity extends Activity {
         circle.setColor(look.soft);
         ring.setBackground(circle);
         arrow = icon(R.drawable.ic_arrow, look.accent);
-        ring.addView(arrow, new FrameLayout.LayoutParams(px(110), px(110), Gravity.CENTER));
-        body.addView(ring, size(200, 200, 0));
-        gap(body, 28);
+        ring.addView(arrow, new FrameLayout.LayoutParams(px(round * .55f), px(round * .55f), Gravity.CENTER));
+        body.addView(ring, size(round, round, 0));
+        gap(body, round < 200 ? 16 : 28);
+        LinearLayout words = flat ? box(true) : body;
         TextView name = text(mapName(), 27, look.ink, true);
-        name.setGravity(Gravity.CENTER);
-        body.addView(name, size(-1, -2, 0));
+        name.setGravity(flat ? Gravity.START : Gravity.CENTER);
+        words.addView(name, size(flat ? -2 : -1, -2, 0));
         heading = text("", 19, look.dim, false);
-        heading.setGravity(Gravity.CENTER);
-        body.addView(heading, size(-1, -2, 0));
+        heading.setGravity(flat ? Gravity.START : Gravity.CENTER);
+        words.addView(heading, size(flat ? -2 : -1, -2, 0));
+        if (flat) body.addView(words);
         card.addView(body, size(-1, 0, 1));
-        if (canDock() && getPackageManager().getLaunchIntentForPackage(mapPackage()) != null) return card; // The map itself fills the card.
+        if (docked) return card;
         gap(card, 12);
         LinearLayout go = box(false);
         go.setGravity(Gravity.CENTER);
@@ -1119,7 +1133,8 @@ public class MainActivity extends Activity {
     private View splitPage() {
         LinearLayout all = box(true);
         all.setPadding(px(12), px(8), px(12), px(12));
-        LinearLayout both = box(false);
+        boolean stacked = upright(); // Side by side, two apps would be too narrow there.
+        LinearLayout both = box(stacked);
         int share = prefs.getInt("splitShare", 60);
         for (int n = 0; n < 2; n++) {
             App a = splitApp(n);
@@ -1139,7 +1154,8 @@ public class MainActivity extends Activity {
             hint.setSingleLine(false);
             well.addView(hint, size(-1, -2, 0));
             wells[n] = well;
-            both.addView(well, size(0, -1, n == 0 ? share : 100 - share));
+            int part = n == 0 ? share : 100 - share;
+            both.addView(well, stacked ? size(-1, 0, part) : size(0, -1, part));
             if (n == 0) gap(both, 12);
         }
         if (!mainLeft()) mirror(both);
@@ -1365,7 +1381,7 @@ public class MainActivity extends Activity {
             TextView t = pill(s[1], on ? look.accent : 0, on ? look.onAccent : look.ink, v -> { section = s[0]; build(); });
             t.setGravity(Gravity.CENTER_VERTICAL);
             t.setSelected(on);
-            LinearLayout.LayoutParams lp = size(-1, 0, 1);
+            LinearLayout.LayoutParams lp = upright() ? size(-1, 84, 0) : size(-1, 0, 1);
             lp.bottomMargin = px(8);
             nav.addView(t, lp);
         }
@@ -1490,7 +1506,7 @@ public class MainActivity extends Activity {
                 if (i > 0) gap(line, 16);
                 line.addView(item, size(0, -1, 1));
             }
-            c.addView(line, size(-1, 0, 1));
+            c.addView(line, upright() ? size(-1, 200, 0) : size(-1, 0, 1));
         }
     }
 
@@ -1702,7 +1718,7 @@ public class MainActivity extends Activity {
                 });
                 line.addView(item, size(0, -1, 1));
             }
-            c.addView(line, size(-1, 0, 1));
+            c.addView(line, upright() ? size(-1, 370, 0) : size(-1, 0, 1));
         }
         row(c, Lang.t("พื้นหลังเคลื่อนไหว", "Moving background"), Lang.t("เบาๆ จะขยับช้าลงและไม่มีฟ้าแลบ", "Gentle is slower and has no lightning"), motion(), -2, 66);
     }

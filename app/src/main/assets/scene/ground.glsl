@@ -1,7 +1,7 @@
 #version 300 es
 precision highp float;in vec2 q;out vec4 O;uniform sampler2D sky,sky2,road,nor;uniform float sm;uniform vec4 m;uniform vec3 o,amb;uniform vec4 air,sun;uniform vec3 sc,tint;uniform float brake;
 const float F=1166.,H=1.8,HZ=300.;
-vec3 skyAt(vec2 p,float b){vec2 v=vec2((p.x-640.)/1875.+.5+m.z,clamp(1.-(HZ-p.y)/375.,0.,.995));return mix(texture(sky,v,b).rgb,texture(sky2,v,b).rgb,sm);}
+vec3 skyAt(vec2 p,float b){float up=(HZ-p.y)/375.;if(up>.6)up=.6+.4*(1.-exp((.6-up)/.4));vec2 v=vec2((p.x-640.)/1875.+.5+m.z,clamp(1.-up,0.,.995));return mix(texture(sky,v,b).rgb,texture(sky2,v,b).rgb,sm);}
 vec3 far(float x){vec3 s=vec3(0.);for(int i=-2;i<3;i++){vec2 v=vec2((x+float(i)*90.-640.)/1875.+.5+m.z,.80);s+=mix(textureLod(sky,v,7.).rgb,textureLod(sky2,v,7.).rgb,sm);}return s*.2;}
 float pools(float u,float w){float a=mod(w+17.,34.)-17.,b=mod(w,34.)-17.;return exp(-(a*a/70.+(u+5.5)*(u+5.5)/26.))+exp(-(b*b/70.+(u-5.5)*(u-5.5)/26.));}
 float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}

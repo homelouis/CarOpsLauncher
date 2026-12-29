@@ -71,7 +71,7 @@ adb shell wm size
 
 - **SDK:** must be `28` or higher (Android 9). Below 28, stop: the app cannot be installed. On 28 and 29 (Android 9 and 10) say that CarOps has only been tried in an emulator there. Trust this number, not the version in the unit's settings. Many units show a newer Android than they run.
 - **Model:** if it looks like a phone, tablet or TV, stop and ask which device is the car screen.
-- **Size:** CarOps is made for landscape. Some units report the size sideways, such as `1200x2000`, so ask the person whether the screen is wider than it is tall. If it is taller, say that the layout is not ready for portrait screens, and continue only if they still want to try.
+- **Size:** CarOps fits its layout to the shape of the screen, wide or upright. Some units report the size sideways, such as `1200x2000`. That is fine. If the screen really is taller than it is wide, say that upright screens have only been checked in an emulator.
 - CarOps has run on one real unit with a 2000x1200 screen. For any other screen, say that it may need adjusting and that the original home screen can be restored.
 
 ## 3. Save what is needed to undo

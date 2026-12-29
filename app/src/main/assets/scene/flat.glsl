@@ -7,10 +7,13 @@ uniform int mode;           // 1 sky, 2 terrain, 3 sound bars, 4 glow, 5 dial
 uniform float t,mixed,cloud,rain,night,share;
 uniform vec2 dial;          // Centre of the speedometer.
 uniform bool dark;
+uniform float zoom;         // Above 1 on a screen higher than the pictures. The bottom edge stays where it is.
+vec2 near(){return (q-vec2(625.,750.))/zoom+vec2(625.,750.);}
 float hash(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-vec2 fit(vec2 d,float s){return ((q-vec2(625.,375.)-d)/s)/vec2(1250.,750.)+.5;}
-float blob(vec2 p,float r){float d=max(0.,1.-length(q-p)/r);return d*d*(3.-2.*d);}
+vec2 fit(vec2 d,float s){return ((near()-vec2(625.,375.)-d)/s)/vec2(1250.,750.)+.5;}
+float blob(vec2 p,float r){float d=max(0.,1.-length(near()-p)/r);return d*d*(3.-2.*d);}
 vec3 sky(){
+ vec2 q=near();
  vec2 v=fit(vec2(sin(t*.04)*14.,0.),1.05);
  vec3 c=mix(texture(a,v).rgb,texture(b,v).rgb,mixed);
  float fade=smoothstep(430.,250.,q.y);
@@ -40,7 +43,7 @@ vec4 fin(vec2 p,float soft){            // p.y: height above the floor. Colour a
  return vec4(mix(k,dark?vec3(.36,.74,1.):vec3(0.,.45,.86),tip),cover);}
 vec3 bars(){
  const float floorY=389.;
- float hz=dark?.662:.681;vec3 c=texture(a,(q-vec2(-143.,floorY-hz*953.))/vec2(1600.,953.)).rgb;
+ float hz=dark?.662:.681;vec3 c=texture(a,(q-vec2(625.-768.*zoom,floorY-hz*953.*zoom))/vec2(1600.,953.)/zoom).rgb;
  if(dark)c*=.62+.38*smoothstep(0.,1.,share);
  float up=floorY-q.y;
  if(up>-1.){vec4 f=fin(vec2(q.x,up),.7);c=mix(c,f.rgb,f.a);}

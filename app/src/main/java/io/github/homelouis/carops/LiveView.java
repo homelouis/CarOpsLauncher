@@ -136,12 +136,14 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
     private void size() {
         int w = getWidth(), h = getHeight();
         if (w == 0 || h == 0) return;
-        float u = Math.min(w / 1250f, h / 696f);
-        roadWide = Math.min(w, WIDTHS[level]);
+        float u = Look.unit(w, h);
+        roadWide = Math.min(w, Math.round(WIDTHS[level] * Math.min(1, (float) Math.sqrt(1.67f * w / h)))); // As many pixels in all on an upright screen.
         int across = state.scene.equals("road") && level < SLOW ? Math.min(w, FULL) : roadWide, down = Math.round(across * h / (float) w);
         // The car stays between the cards, which are stretched to fill a wider screen.
         float vw = w / u, vh = h / u;
-        queueEvent(() -> { view[0] = 640 - 640 * vw / 1250; view[1] = 750 - vh; view[2] = vw; view[3] = vh; });
+        // The bar with the apps grows with the height, so lift the car above it.
+        float lift = !state.scene.equals("road") ? 0 : Look.tall(w, h) ? 120 : 124 * (vh / 696 - 1);
+        queueEvent(() -> { view[0] = 640 - 640 * vw / 1250; view[1] = 750 - vh + lift; view[2] = vw; view[3] = vh; });
         getHolder().setFixedSize(across, down);
     }
 
@@ -294,10 +296,10 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
             if (a == null || b == null) return false;
             mixed = two == one ? 0 : skies[two] / (skies[one] + skies[two]);
             night = goal == 0 ? 1 : 0;
-        } else if (scene.equals("terrain")) { if ((a = gl.picture("map-terrain.webp", Gl.CLAMP, Gl.CLAMP)) == null) return false; }
-        else if (scene.equals("glow")) { if ((a = gl.picture("minimal-glow.webp", Gl.CLAMP, Gl.CLAMP)) == null) return false; }
+        } else if (scene.equals("terrain")) { if ((a = gl.picture("map-terrain.webp", Gl.MIRROR, Gl.CLAMP)) == null) return false; }
+        else if (scene.equals("glow")) { if ((a = gl.picture("minimal-glow.webp", Gl.MIRROR, Gl.CLAMP)) == null) return false; }
         else if (scene.equals("bars")) {
-            a = gl.picture(state.dark ? "wave-room-dark.webp" : "wave-room-light.webp", Gl.CLAMP, Gl.CLAMP);
+            a = gl.picture(state.dark ? "wave-room-dark.webp" : "wave-room-light.webp", Gl.MIRROR, Gl.CLAMP);
             b = gl.picture("wave-metal.webp", Gl.MIRROR, Gl.MIRROR);
             if (a == null || b == null) return false;
         }
@@ -312,6 +314,7 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
         GLES30.glUniform1i(flat.at("c1"), 2);
         GLES30.glUniform1i(flat.at("c2"), 3);
         GLES30.glUniform4fv(flat.at("v"), 1, seen, 0);
+        GLES30.glUniform1f(flat.at("zoom"), Math.max(1, view[3] / 750));
         GLES30.glUniform1i(flat.at("mode"), SCENES.indexOf(scene));
         GLES30.glUniform1f(flat.at("t"), (float) (t % 100_000) * (state.motion.equals("gentle") ? .6f : 1));
         GLES30.glUniform1f(flat.at("mixed"), mixed);
@@ -325,7 +328,8 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
         return true;
     }
 
-    private Gl.Picture sky(int i) { return gl.picture("sky-" + new String[]{"night", "dawn", "dusk", "day", "rain", "cloudy"}[i] + ".webp", Gl.CLAMP, Gl.CLAMP); }
+    /** Mirrored, as all these pictures are: a long screen is wider than they are. */
+    private Gl.Picture sky(int i) { return gl.picture("sky-" + new String[]{"night", "dawn", "dusk", "day", "rain", "cloudy"}[i] + ".webp", Gl.MIRROR, Gl.CLAMP); }
 
     /** A small still copy: the glass blurs it, and other pages use it as their background. */
     private void shoot() {

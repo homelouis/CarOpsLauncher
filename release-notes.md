@@ -1,7 +1,13 @@
 ## ไทย
 - เลือกสีรถเองได้แล้ว: ตั้งค่า > รถและถนน แตะจุดสีรุ้ง แล้วเลื่อนแถบจนได้สีที่ชอบ ใช้ได้กับรถทุกรุ่น
 - แก้แผนที่ขยับไปทางขวาจนไม่ตรงกรอบ หลังกดปุ่มย้อนกลับขณะเปิดแผนที่ในหน้าหลัก
+- จัดหน้าจอตามสัดส่วนของจอ: จอแนวตั้งมีการวางของตัวเองครบทุกธีม แผนที่อยู่บนเต็มความกว้าง และแบ่งจอเป็นบนกับล่าง
+- จอยาวพิเศษ แผนที่ในธีมดั้งเดิมกว้างขึ้น และภาพพื้นหลังไม่ยืดเป็นเส้นที่ขอบ
+- จอ 4:3 ชื่อแอปบนแถบล่างไม่โดนตัด
 
 ## English
 - Mix your own car colour: Settings > Car and road, tap the rainbow dot and move the sliders. Works with every car
 - Fixed: the map moved to the right of its card after pressing Back while the map was on the home screen
+- The layout now follows the shape of your screen: every theme has its own upright version, with the map across the top and split screen as top and bottom
+- Extra wide screens: a wider map in the Classic theme, and no more streaks at the edges of the background
+- 4:3 screens: app names in the bottom bar are no longer cut off

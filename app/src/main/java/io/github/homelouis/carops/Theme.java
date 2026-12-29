@@ -17,9 +17,17 @@ import java.util.List;
 final class Theme {
     static final class Box {
         final String part;
-        final float x, y, w, h;
+        final float x, w;
+        float y, h;
         final boolean bare; // Without a glass card.
-        float x(boolean left) { return left ? 1250 - x - w : x; }
+        float x(boolean left, float wide) { return left ? wide - x - w : x; }
+
+        /** On an upright screen: y and h below zero count from the bottom edge. */
+        Box(String s, float high) {
+            this(s);
+            if (y < 0) y += high;
+            if (h < 0) h += high - y;
+        }
 
         Box(String s) {
             String[] a = s.trim().split(" ");
@@ -51,6 +59,23 @@ final class Theme {
         for (String s : layout.split(",")) boxes.add(new Box(s));
     }
 
+    /** For an upright screen of 800 units across. The map takes the height that the rest leaves. */
+    List<Box> tall(float high) {
+        String all;
+        switch (id) {
+            case "road": all = "map 24 8 752 -800,~gauge 24 -784 440 180,clock 476 -784 300 150,~music 40 -238 720 100,dock 24 -124 752 100"; break; // The car drives between speed and music.
+            case "map": all = "map 24 8 752 -394,gauge 24 -374 366 230,music 410 -374 366 230,dock 24 -124 752 100"; break;
+            case "sky": all = "~clock 48 14 704 300,map 24 326 752 -394,music 24 -374 366 230,gauge 410 -374 366 230,dock 24 -124 752 100"; break;
+            case "dial": all = "map 24 8 752 -584,gauge 24 -564 400 420,clock 444 -564 332 166,music 444 -378 332 234,dock 24 -124 752 100"; break;
+            case "music": all = "map 24 8 752 -770,clock 24 -750 366 200,gauge 410 -750 366 200,~music 100 -348 600 204,dock 24 -124 752 100"; break;
+            case "minimal": all = "map 24 8 752 -634,~gauge 90 -614 620 350,~music 50 -254 700 110,~dock 24 -124 752 100"; break;
+            default: all = "map 24 8 752 -628,clock 24 -608 366 128,weather 410 -608 366 128,gauge 24 -460 366 316,music 410 -460 366 316,dock 24 -124 752 100";
+        }
+        List<Box> out = new ArrayList<>();
+        for (String s : all.split(",")) out.add(new Box(s, high));
+        return out;
+    }
+
     static Theme of(String id) {
         for (Theme t : ALL) if (t.id.equals(id)) return t;
         return ALL[ALL.length - 1];
@@ -59,10 +84,6 @@ final class Theme {
     /** The speedometer that suits this theme. */
     String dial() { return id.equals("dial") ? "metal" : id.equals("map") || id.equals("music") ? "glow" : id.equals("sky") ? "line" : "ticks"; }
 
-    boolean has(String part) {
-        for (Box b : boxes) if (b.part.equals(part)) return true;
-        return false;
-    }
 
     /** A small drawing of the layout over a picture of its background. */
     static final class Thumb extends View {
@@ -82,7 +103,9 @@ final class Theme {
         }
 
         @Override protected void onDraw(Canvas c) {
-            float w = getWidth(), h = getHeight(), s = Math.min(w / 1250, h / 696);
+            float w = getWidth(), h = getHeight();
+            boolean tall = Look.tall(getWidth(), getHeight());
+            float wide = tall ? 800 : 1250, high = tall ? h * 800 / w : 696, s = Math.min(w / wide, h / high);
             r.set(0, 0, w, h);
             boolean dark = look.dark || theme.id.equals("road");
             if (picture != null) {
@@ -93,9 +116,9 @@ final class Theme {
                 c.drawBitmap(picture, null, r, p);
                 if (turn) c.restore();
             } else c.drawColor(dark ? 0xFF17191C : 0xFFE3E9EE);
-            for (Box b : theme.boxes) {
-                float x = b.x(left);
-                r.set(x * w / 1250, b.y * h / 696, (x + b.w) * w / 1250, (b.y + b.h) * h / 696);
+            for (Box b : tall ? theme.tall(high) : theme.boxes) {
+                float x = b.x(left, wide);
+                r.set(x * w / wide, b.y * h / high, (x + b.w) * w / wide, (b.y + b.h) * h / high);
                 if (!b.bare) {
                     p.setColor(b.part.equals("map") ? dark ? 0xE6395A70 : 0xF0B9D4E4 : dark ? 0xC72A3036 : 0xD9FFFFFF);
                     c.drawRoundRect(r, 40 * s, 40 * s, p);

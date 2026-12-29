@@ -126,10 +126,9 @@ The metal icons were drawn for CarOps. If you prefer plain lines, switch in Sett
 | | |
 |---|---|
 | Android | 9 or newer. On 9 the map opens full screen from a button instead of inside the card. Many units show a higher version than they really run, and the installer checks the real one. |
-| Screen | Landscape. The layout scales to fit. |
+| Screen | Any shape. Wide, extra wide and square screens share one layout that stretches to fit. Upright screens get their own. |
 | Used in a real car | 2000x1200 |
-| Checked in an emulator | 1024x600, 1280x720, 1280x800, 1920x720, 1920x1080, and Android 9 and 10 |
-| Not ready yet | Portrait screens |
+| Checked in an emulator | 1024x600, 1024x768, 1280x720, 1280x800, 1920x480, 1920x720, 1920x1080, 1080x1080, 768x1024, 800x1280 and 1080x1920 (upright), and Android 9 and 10 |
 
 It has run on one real unit so far. If you try it on another, tell us how it went on [Reddit](https://www.reddit.com/r/CarOpsLauncher/) or in [GitHub issues](https://github.com/homelouis/CarOpsLauncher/issues).
 

@@ -8,7 +8,7 @@ import android.os.Build;
 
 import java.io.IOException;
 
-/** Colours, type and scale. Sizes are in design units: the screen is 1250 units wide. */
+/** Colours, type and scale. Sizes are in design units: the screen is 1250 units wide and at least 696 high, or longer. An upright home screen is 800 wide. */
 final class Look {
     private static Typeface medium, bold;
 
@@ -17,6 +17,12 @@ final class Look {
     final int ink, dim, accent, onAccent, soft, warn, sheet, line, edge, edge2, ring, glow, shade, veil;
     private final int glassRgb;
     int glassLevel;
+
+    /** Upright, like the screens that stand in the middle of the dashboard. */
+    static boolean tall(int w, int h) { return w < h * .82f; }
+
+    /** Pixels in one design unit on the home screen. */
+    static float unit(int w, int h) { return tall(w, h) ? w / 800f : Math.min(w / 1250f, h / 696f); }
 
     Look(float u, boolean dark, int glassLevel) {
         this.u = u;
