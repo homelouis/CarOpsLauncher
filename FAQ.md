@@ -103,6 +103,16 @@ Settings > Choose apps > Map (ตั้งค่า > เลือกแอป >
 
 Tap Shortcuts > Split screen (ทางลัด > แบ่งจอ), or Apps > Split screen. To keep a button on the app bar, use Settings > Choose apps and pick Split screen (แบ่งจอ). The slider in the bottom bar sizes the two apps. It needs the same window mode as the map card.
 
+### It says "Window mode is off on this unit" (เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง)
+
+Usually CarOps was installed from the APK file alone, without the computer steps that turn this on, for example on an Android box. Without a computer, on the unit itself:
+
+1. Android settings > About > tap "Build number" 7 times.
+2. Developer options > turn on "Enable freeform windows" (เปิดใช้หน้าต่างรูปแบบอิสระ), near the bottom.
+3. Restart the unit, then open Split screen again.
+
+This also lets the map show in its card. With a computer, set `enable_freeform_support` to `1` as in AI-INSTALL.md step 4 and restart the unit. Some units hide the switch or ignore it; then the apps can only open full screen.
+
 ### One half stays empty, or an app is in the wrong place
 
 CarOps can only move windows that it opened itself. Close that app in the recent apps screen, then tap the empty half. Some apps do not work well in a narrow window.
