@@ -73,6 +73,14 @@ Speed comes from GPS, so there is nothing to wire up. The number turns red above
 
 **Car data, on some Honda cars.** If the unit has the `com.spd.carinfo` service and a Raise CAN box for Honda, average fuel use and trip distance appear under the speed. Tap the dial to switch between trip A, trip B and the odometer. CarOps only reads this data and never sends anything to the car. The box does not send the total odometer, trip B or temperatures, so CarOps counts the first two itself. New, and not yet checked on a long drive.
 
+## A coffee break every hour
+
+The speedometer shows how long you have been driving, counted in seconds from when the car starts. After each full hour CarOps asks if you would like to stop for a coffee.
+
+- The question takes the place of the music card for a minute, or until you tap Got it. If another app is open, a short message shows on top of it.
+- The time goes on while you use other apps. It starts again with the car, or when you drive on after standing for 15 minutes.
+- Turn it off in Settings > Driving and care. It is new and has only been tested in an emulator so far.
+
 ## A compass above your speed
 
 ![The compass sliding from north to east and back while the car turns](docs/compass.gif)

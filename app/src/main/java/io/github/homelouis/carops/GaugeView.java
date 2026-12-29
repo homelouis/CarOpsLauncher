@@ -27,7 +27,7 @@ final class GaugeView extends View {
     private float shown;
     private int speed = -1;
     private boolean over;
-    private String fuel, trip, tripName;
+    private String fuel, trip, tripName, drive;
     private ValueAnimator anim;
 
     GaugeView(Context c, Look look, boolean bare, String style) {
@@ -62,8 +62,21 @@ final class GaugeView extends View {
         invalidate();
     }
 
+    /** How long this drive has taken, or null. */
+    void setDrive(String time) {
+        drive = time == null ? null : Lang.t("ขับมา ", "Driving ") + time;
+        invalidate();
+    }
+
+    /** Size of the driving time below a dial, and the height that the dial then needs. At 18 it stays readable on a small card. */
+    private float driveSize() { return Math.max(21, 18 * look.u / Math.max(.01f, Math.min(getWidth() / 360f, getHeight() / 330f))); }
+    /** Clear of the fuel and distance figures, whose names end at 118. */
+    private float driveLine() { return (fuel == null && trip == null ? 120 : 129) + driveSize(); }
+    /** The middle lies 170 below the top. */
+    private float high() { return drive == null ? 292 : 170 + driveLine() + 8; }
+
     /** How far down the middle of the dial lies, 0 to 1. */
-    float middle() { return face != null ? .5f : 170 / 292f; }
+    float middle() { return face != null ? .5f : 170 / high(); }
 
     @Override protected void onDetachedFromWindow() {
         if (anim != null) anim.cancel();
@@ -74,12 +87,13 @@ final class GaugeView extends View {
         if (bare) { drawBare(c); return; }
         if (style.equals("line")) { drawLine(c); return; }
         if (face != null) { drawMetal(c); return; }
-        float s = Math.min(getWidth() / 360f, getHeight() / 292f);
-        c.translate(getWidth() / 2f, (getHeight() - 292 * s) / 2 + 170 * s);
+        float high = high(), s = Math.min(getWidth() / 360f, getHeight() / high);
+        c.translate(getWidth() / 2f, (getHeight() - high * s) / 2 + 170 * s);
         c.scale(s, s);
         p.setTypeface(Look.face(getContext(), false));
         p.setTextAlign(Paint.Align.CENTER);
 
+        if (drive != null) drawDrive(c, driveSize(), driveLine());
         if (!style.equals("glow")) {
             drawTicks(c);
             drawFigures(c, 104);
@@ -99,6 +113,13 @@ final class GaugeView extends View {
         boolean two = f != null && t != null;
         if (f != null) figure(c, two ? -52 : 0, f, Lang.t("กม./ล.", "km/L"), 31, 19, 86);
         if (t != null) figure(c, two ? 44 : 0, t, tripName, 31, 19, 86);
+    }
+
+    private void drawDrive(Canvas c, float size, float y) {
+        p.setStyle(Paint.Style.FILL);
+        p.setTextSize(size);
+        p.setColor(look.ink);
+        c.drawText(drive, 0, y, p);
     }
 
     private void drawTicks(Canvas c) {
@@ -206,6 +227,7 @@ final class GaugeView extends View {
         c.restore();
         p.setStyle(Paint.Style.FILL);
         drawFigures(c, 96);
+        if (drive != null) drawDrive(c, 18, fuel == null && trip == null ? 144 : 147);
     }
 
     /** Large figures over one straight line of light. */
@@ -232,6 +254,11 @@ final class GaugeView extends View {
         light(c, over ? look.warn : look.accent, 5 * u, () -> c.drawLine(left, y, at, y, p));
         p.setStyle(Paint.Style.FILL);
         p.setTextSize(18 * u);
+        if (drive != null) { // Above the figures, for the space below them is taken.
+            p.setTextAlign(Paint.Align.LEFT);
+            p.setColor(look.ink);
+            c.drawText(drive, left, 20 * u, p);
+        }
         p.setColor(look.dim);
         float under = Math.min(h - 6 * u, y + 34 * u);
         if (fuel == null && trip == null) {
@@ -242,10 +269,13 @@ final class GaugeView extends View {
             return;
         }
         p.setColor(look.ink);
+        String one = fuel == null ? "" : fuel + " " + Lang.t("กม./ล.", "km/L"), two = trip == null ? "" : tripName.replace(Lang.t(" กม.", " km"), "") + " " + trip + Lang.t(" กม.", " km");
+        float wide = p.measureText(one) + p.measureText(two) + 14 * u;
+        if (wide > right - left) p.setTextSize(p.getTextSize() * (right - left) / wide); // A narrow card with a long distance.
         p.setTextAlign(Paint.Align.LEFT);
-        if (fuel != null) c.drawText(fuel + " " + Lang.t("กม./ล.", "km/L"), left, under, p);
+        c.drawText(one, left, under, p);
         p.setTextAlign(Paint.Align.RIGHT);
-        if (trip != null) c.drawText(tripName.replace(Lang.t(" กม.", " km"), "") + " " + trip + Lang.t(" กม.", " km"), right, under, p);
+        c.drawText(two, right, under, p);
     }
 
     private void drawFigures(Canvas c, float size) {
@@ -264,8 +294,9 @@ final class GaugeView extends View {
 
     private void drawBare(Canvas c) {
         float w = getWidth(), h = getHeight(), n = Math.min(h * .72f, w * .42f), small = Math.max(20 * look.u, n * .17f), mid = w / 2;
-        boolean info = fuel != null || trip != null;
-        float base = info ? h * .5f + n * .24f : h / 2 + n * .36f;
+        boolean info = fuel != null || trip != null || drive != null;
+        float base = info ? h * .5f + n * .24f : h / 2 + n * .36f, y = Math.min(h - 40 * look.u, base + n * .12f);
+        if (info) base = Math.min(base, y - 11 * look.u); // On a low screen the line below must not touch the speed.
         String s = speed < 0 ? "--" : String.valueOf(speed), unit = speed < 0 ? Lang.t("รอ GPS", "No GPS") : Lang.t("กม./ชม.", "km/h");
         p.setStyle(Paint.Style.FILL);
         p.setTypeface(Look.face(getContext(), true));
@@ -283,10 +314,13 @@ final class GaugeView extends View {
         p.clearShadowLayer();
         if (!info) return;
         String line = (fuel == null ? "" : fuel + " " + Lang.t("กม./ล.", "km/L")) + (fuel != null && trip != null ? "     " : "") + (trip == null ? "" : tripName.replace(Lang.t(" กม.", " km"), "") + " " + trip + Lang.t(" กม.", " km"));
+        if (drive != null) line = drive + (line.isEmpty() ? "" : "     " + line);
         p.setTypeface(Look.face(getContext(), false));
         p.setTextAlign(Paint.Align.CENTER);
         p.setTextSize(21 * look.u);
-        float lw = p.measureText(line) / 2 + 20 * look.u, y = Math.min(h - 40 * look.u, base + n * .12f);
+        float wide = p.measureText(line), most = w - 64 * look.u;
+        if (wide > most) p.setTextSize(p.getTextSize() * most / wide);
+        float lw = Math.min(wide, most) / 2 + 20 * look.u;
         p.setColor(look.veil);
         c.drawRoundRect(mid - lw, y, mid + lw, y + 38 * look.u, 14 * look.u, 14 * look.u, p);
         p.setColor(look.ink);

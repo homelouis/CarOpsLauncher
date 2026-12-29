@@ -153,6 +153,14 @@ Split screen pauses video apps above 5 km/h.
 
 Normal. CarOps measures with GPS, and dashboards usually show a little more than the real speed. Go by the dashboard.
 
+### How does the driving time work?
+
+- It counts from when the unit gets power, which is when the car starts. After each full hour it suggests a coffee break.
+- It starts again from zero when the unit restarts or wakes from sleep, when the screen was off for 10 minutes, and when you drive on after standing still for 15 minutes with GPS. Short stops and traffic lights do not reset it.
+- On a phone, tablet or unit that never turns off with the car, it may go on from the last drive. To start again by hand, turn Settings > Driving and care > Driving time (ตั้งค่า > ขับขี่และดูแลรถ > จับเวลาขับรถ) off and on.
+- The same switch turns the time and the reminder off.
+- While another app fills the screen, the reminder is a short message on top of it. Android 13 and newer may hide that message. The card is then waiting on the home screen.
+
 ### Fuel use and trip do not show under the speed
 
 They come from the car, not GPS. They show only on units with the `com.spd.carinfo` service that are set up for a Honda with a Raise CAN box. On other cars nothing is missing or broken. Do not change the CAN box or car type in the unit's factory settings to get them: that can stop the air conditioning and steering wheel buttons from working.

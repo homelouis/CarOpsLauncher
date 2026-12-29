@@ -116,6 +116,9 @@ public class MainActivity extends Activity {
     private CarData car;
     private Drive drive;
     private Care care;
+    private Session session;
+    private FrameLayout musicHold; // The reminder to take a break lies in the place of the music, which no map window covers.
+    private int restLeft; // Seconds that the reminder still shows on Home. It waits while another page or app is open.
 
     private Look look;
     private Backdrop backdrop;
@@ -220,6 +223,19 @@ public class MainActivity extends Activity {
         @Override public void run() { showProgress(); feed(); handler.postDelayed(this, 1000); }
     };
 
+    /** Goes on while another app is in front, unlike progress. */
+    private final Runnable driving = new Runnable() {
+        @Override public void run() {
+            handler.removeCallbacks(this);
+            if (session == null) return;
+            if (session.tick(started ? drive.speed : -1)) rest();
+            else if (session.hours() == 0 && restLeft > 0) endRest(); // A new drive.
+            else if (restLeft > 0 && started && musicHold != null && --restLeft == 0) endRest();
+            if (started && gauge != null) gauge.setDrive(session.time());
+            handler.postDelayed(this, session.next() + (started ? 0 : 4000));
+        }
+    };
+
     // ---- Lifecycle ----
 
     @Override protected void onCreate(Bundle state) {
@@ -231,6 +247,8 @@ public class MainActivity extends Activity {
         care = new Care(prefs);
         car = new CarData(this, prefs, this::showCar, () -> { if (started && look != null) feed(); });
         drive = new Drive(this, prefs, car, this::onSpeed);
+        if (prefs.getBoolean("driveTime", true)) session = new Session(this, prefs);
+        handler.post(driving);
         photo = BitmapFactory.decodeFile(photoFile().getPath());
         stage = new FrameLayout(this);
         root = new FrameLayout(this);
@@ -275,6 +293,7 @@ public class MainActivity extends Activity {
         showAll();
         refreshWeather();
         started = true;
+        handler.post(driving);
         leftAt = 0;
         if (openedApp != null) {
             String app = openedApp;
@@ -346,6 +365,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        handler.removeCallbacks(driving);
         unregisterReceiver(packages);
         unregisterReceiver(installs);
         worker.shutdownNow();
@@ -400,6 +420,12 @@ public class MainActivity extends Activity {
         else e.putString(key, (String) v);
         e.apply();
         if (key.equals("music")) connectMedia();
+        if (key.equals("driveTime")) { // Off and on starts again from zero.
+            session = v.equals(true) ? new Session(this, prefs) : null;
+            if (session != null) session.restart();
+            restLeft = 0;
+            handler.post(driving);
+        }
         if (key.equals("embed") || key.equals("nav")) { // Try again.
             prefs.edit().remove("mapGone").remove("mapStays").apply();
             mapFails = false;
@@ -428,6 +454,7 @@ public class MainActivity extends Activity {
         art = play = mute = arrow = wxIcon = null;
         songBar = volumeBar = null;
         gauge = null;
+        musicHold = null;
         compass = null;
         strip = null;
         shownOdo = odo();
@@ -694,7 +721,7 @@ public class MainActivity extends Activity {
         LinearLayout mid = box(false);
         mid.addView(gaugeCard(396, false), size(420, -1, 0));
         gap(mid, 20);
-        mid.addView(musicCard(404, 396), size(0, -1, 1));
+        mid.addView(holdMusic(musicCard(404, 396), 404, 396), size(0, -1, 1));
         right.addView(mid, size(-1, 0, 396 - grow * .8f));
         gap(right, 20);
         right.addView(dock(1, false, 844 + spare * .4f), size(-1, 0, 100 + grow));
@@ -737,7 +764,7 @@ public class MainActivity extends Activity {
             boolean stage = above && b.bare && b.part.equals("music") && b.h > 150; // It lies under the sound wave of the background, which stays where it is.
             if (stage) h = (b.h - Math.max(0, grow - 16)) * ky;
             View v = b.part.equals("map") ? mapCard(h) : b.part.equals("gauge") ? gaugeCard(h, b.bare) : b.part.equals("clock") ? clockCard(w, h, b.bare, weather)
-                    : b.part.equals("weather") ? weatherCard(w) : b.part.equals("music") ? b.bare ? h > 150 ? musicStage() : musicLine() : musicCard(w, h) : dock(b.h > 160 ? 2 : 1, b.bare, w);
+                    : b.part.equals("weather") ? weatherCard(w) : b.part.equals("music") ? holdMusic(b.bare ? h > 150 ? musicStage() : musicLine() : musicCard(w, h), w, h) : dock(b.h > 160 ? 2 : 1, b.bare, w);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(w), px(h));
             lp.leftMargin = px(b.x(left(), tall ? 800 : 1250) * kx);
             lp.topMargin = px((bar ? b.y - grow : stage ? b.y : b.y * give) * ky);
@@ -859,6 +886,7 @@ public class MainActivity extends Activity {
         });
         gauge.setOnLongClickListener(v -> car.trip >= 0 && editMeter());
         showCar();
+        if (session != null) gauge.setDrive(session.time());
         if (!prefs.getBoolean("compass", true)) card.addView(gauge, size(-1, 0, 1));
         else if (bare || height > 300) {
             compass = new CompassView(this, look, false, bare);
@@ -924,6 +952,69 @@ public class MainActivity extends Activity {
         if (look == null || odo() == shownOdo) return;
         if (strip != null) { shownOdo = odo(); fillStrip(); }
         else if (page == CARE && !updateShown && !(getCurrentFocus() instanceof EditText)) build();
+    }
+
+    // ---- A break after each hour of driving ----
+
+    private void rest() {
+        restLeft = 60;
+        String s = restTitle() + "\n" + restText();
+        if (!started || !homeShown()) { say(s); say(s); } // Twice, for one is gone after 3.5 seconds.
+        showRest(); // Behind another app too, so it is there when the driver comes back.
+    }
+
+    private String restTitle() { return Lang.t("พักกินกาแฟก่อนไหม", "Time for a coffee break?"); }
+
+    private String restText() {
+        int h = session.hours();
+        return Lang.t("ขับมา " + h + " ชั่วโมงแล้ว", "You have driven for " + h + (h == 1 ? " hour" : " hours"));
+    }
+
+    private void endRest() {
+        restLeft = 0;
+        showRest();
+    }
+
+    private View holdMusic(View music, float w, float h) {
+        musicHold = new FrameLayout(this);
+        musicHold.setTag(new float[]{w, h});
+        musicHold.addView(music, new FrameLayout.LayoutParams(-1, -1));
+        showRest();
+        return musicHold;
+    }
+
+    private void showRest() {
+        if (musicHold == null) return;
+        boolean on = restLeft > 0 && session != null;
+        while (musicHold.getChildCount() > 1) musicHold.removeViewAt(1);
+        musicHold.getChildAt(0).setVisibility(on ? View.INVISIBLE : View.VISIBLE);
+        if (!on) return;
+        float[] at = (float[]) musicHold.getTag();
+        boolean line = at[1] < 160, low = at[1] < 280; // One row, or the button below the words.
+        LinearLayout card = box(!line);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(px(24), px(line ? 0 : 16), px(24), px(line ? 0 : 16));
+        card.setClickable(true); // The music below must not get the taps.
+        backdrop.applyGlass(card, 30, 0);
+        LinearLayout top = box(!line && !low);
+        top.setGravity(Gravity.CENTER);
+        boolean narrow = low && at[0] < 350;
+        int cup = line ? 48 : narrow ? 44 : low ? 54 : 92;
+        top.addView(icon(R.drawable.ic_coffee, look.accent), size(cup, cup, 0));
+        gap(top, narrow ? 12 : line || low ? 18 : 20);
+        LinearLayout words = box(true);
+        TextView title = text(restTitle(), narrow ? 23 : 25, look.ink, true), about = text(restText(), 20, look.dim, false);
+        title.setSingleLine(false);
+        for (TextView t : new TextView[]{title, about}) {
+            t.setGravity(line || low ? Gravity.START : Gravity.CENTER);
+            words.addView(t, size(-1, -2, 0));
+        }
+        top.addView(words, line || low ? size(0, -2, 1) : size(-1, -2, 0));
+        card.addView(top, line ? size(0, -2, 1) : size(-1, -2, 0));
+        gap(card, line ? 18 : low ? 16 : 26);
+        card.addView(pill(Lang.t("รับทราบ", "Got it"), look.accent, look.onAccent, v -> endRest()), line ? size(150, 64, 0) : size(-1, 64, 0));
+        musicHold.addView(card, new FrameLayout.LayoutParams(-1, -1));
+        if (!prefs.getString("motion", "full").equals("off")) { card.setAlpha(0); card.animate().alpha(1).setDuration(400); }
     }
 
     private View musicCard(float w, float h) {
@@ -1473,6 +1564,10 @@ public class MainActivity extends Activity {
             case "bg": backgrounds(c); break;
             case "apps": appEditor(c); break;
             case "care":
+                LinearLayout drives = box(true);
+                c.addView(scroll(drives), size(-1, 0, 1));
+                c = drives;
+                row(c, Lang.t("จับเวลาขับรถ", "Driving time"), Lang.t("นับตั้งแต่สตาร์ทรถ และชวนพักทุก 1 ชั่วโมง", "Counts from when the car starts. Suggests a break every hour"), toggle("driveTime"), 104, 60);
                 row(c, Lang.t("เตือนเมื่อขับเร็วเกิน", "Speeding alert"), Lang.t("ตัวเลขความเร็วเปลี่ยนเป็นสีแดง", "The speed turns red"), toggle("alert"), 104, 60);
                 int limit = prefs.getInt("limit", 90);
                 row(c, Lang.t("เตือนที่ความเร็ว", "Alert at"), Lang.t("วัดจาก GPS อาจต่างจากหน้าปัดรถ", "From GPS, may differ from the car's dial"), stepper(limit + Lang.t(" กม./ชม.", " km/h"), 170, null,
