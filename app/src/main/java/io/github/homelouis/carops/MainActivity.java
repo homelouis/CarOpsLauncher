@@ -155,6 +155,10 @@ public class MainActivity extends Activity {
     private View mapWell;
     private final Rect mapAt = new Rect();
     private boolean started, mapShown, mapFails;
+    private boolean mapOut; // A map window was opened and not covered since. mapShown can be false while it is still there.
+    private boolean top; // Nothing is in front of us, not even the map.
+    private long leftAt; // When another app was opened from here; 0 once we are back.
+    private int placing, probes; // Counters: leaving the page raises placing, which stops a map on its way.
     private long mapDockedAt, touchedAt, resizedAt;
     private int mapReturns;
     private String splitShown = "";
@@ -165,9 +169,8 @@ public class MainActivity extends Activity {
     private int picking = -1; // Which of the two is being chosen.
     private TextView splitSpeed;
     private boolean videoTold, dragging; // dragging: the line between the two apps is being moved.
-    private final java.util.Set<String> windowed = new java.util.HashSet<>(); // Apps that were made a window since we started.
     private String openedApp; // Opened in full, to learn its task number when we are back.
-    private int openedAfter;
+    private int openedAfter, openedProbe;
 
     // A newer release covers Home until it is installed or skipped for a day, but only while the car is parked.
     private Update update;
@@ -270,10 +273,11 @@ public class MainActivity extends Activity {
         showAll();
         refreshWeather();
         started = true;
+        leftAt = 0;
         if (openedApp != null) {
             String app = openedApp;
             openedApp = null;
-            probe(after -> { if (after - openedAfter == 2) prefs.edit().putInt("task:" + app, openedAfter + 1).apply(); });
+            if (openedProbe == probes) probe(after -> { if (after - openedAfter == 2) prefs.edit().putInt("task:" + app, openedAfter + 1).apply(); });
         }
         if (live != null) { live.onResume(); live.show(homeShown()); }
         dockMapSoon();
@@ -287,6 +291,7 @@ public class MainActivity extends Activity {
 
     /** We are in front again, for example after Back closed the full map. */
     @Override public void onTopResumedActivityChanged(boolean top) {
+        this.top = top;
         if (!top || !started) return;
         long now = SystemClock.uptimeMillis();
         // Android sometimes lifts Home over the map after a touch. Without a touch, maps itself closed: do not loop.
@@ -301,7 +306,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onStop() {
-        started = mapShown = false;
+        started = mapShown = mapOut = false;
         if (live != null) { live.show(false); live.onPause(); }
         demoUntil = 0;
         // A window leaves us visible. If maps covered us instead, it was already open in full. Android gives apps no way
@@ -335,6 +340,7 @@ public class MainActivity extends Activity {
         super.onNewIntent(intent);
         if (intent.getBooleanExtra("stay", false)) return; // Sent by coverMap().
         mapShown = false; // Home now lies on top of the map window.
+        leftAt = 0;
         go(HOME);
         dockMapSoon();
     }
@@ -2021,18 +2027,25 @@ public class MainActivity extends Activity {
         String app = c.getPackageName();
         if (!windowsAllowed()) { open(i); return; }
         int task = prefs.getInt("task:" + app, 0);
-        if (windowed.contains(app) && task > 0) { // It was half of a pair. Android keeps it a window, so make that as large as our screen.
+        java.util.Set<String> halves = windowed();
+        if (halves.contains(app) && task > 0) { // It was half of a pair, and Android keeps it a window. Make that as large as our screen, then no window at all.
             if (!open(i)) return;
-            Rect all = onScreen(root);
+            Rect all = onScreen(stage);
             moveTask(task, all);
-            handler.postDelayed(() -> moveTask(task, all), 250);
+            handler.postDelayed(() -> moveTask(task, all, FULL), 250);
+            halves.remove(app);
+            prefs.edit().putStringSet("windowed", halves).apply();
             return;
         }
         openNoted(i, app, null);
     }
 
+    /** Apps that are half of a pair. Kept over a restart, because Android keeps their windows too. */
+    private java.util.Set<String> windowed() { return new java.util.HashSet<>(prefs.getStringSet("windowed", java.util.Collections.emptySet())); }
+
     /** Notes the task number before it, so that this app can become a window later. Opens it anyway if the probe is slow. */
     private void openNoted(Intent i, String app, Runnable then) {
+        leave();
         boolean[] done = {false};
         Runnable late = () -> { if (!done[0]) { done[0] = true; if (open(i) && then != null) then.run(); } };
         handler.postDelayed(late, 400);
@@ -2042,17 +2055,27 @@ public class MainActivity extends Activity {
             handler.removeCallbacks(late);
             openedApp = app;
             openedAfter = before;
+            openedProbe = probes;
             if (!open(i)) openedApp = null;
             else if (then != null) then.run();
         });
     }
 
+    /** Another app is about to open: a map that is on its way would land on top of it. */
+    private void leave() {
+        handler.removeCallbacks(dockMap);
+        placing++;
+        leftAt = SystemClock.uptimeMillis();
+    }
+
     private boolean open(Intent i) {
+        leave();
         mapDockedAt = 0;
         try {
             startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
             return true;
         } catch (RuntimeException e) { // Not installed, or not exported by the vendor.
+            leftAt = 0;
             say(Lang.t("เปิดไม่ได้บนเครื่องนี้", "Can't open this on this unit"));
             return false;
         }
@@ -2081,6 +2104,7 @@ public class MainActivity extends Activity {
         if (!canDock()) { openFull(i); return; }
         go(HOME);
         mapShown = false;
+        leftAt = 0;
         dockMapSoon();
     }
 
@@ -2110,6 +2134,7 @@ public class MainActivity extends Activity {
         b.putInt("android.activity.windowingMode", FREEFORM);
         try {
             startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), b);
+            mapOut = true;
             return true;
         } catch (RuntimeException e) {
             Log.e("CarOps", "map window", e);
@@ -2138,6 +2163,12 @@ public class MainActivity extends Activity {
     }
 
     private void dockMapNow() {
+        if (leftAt != 0) { // Another app is opening. Wait for it, and stay away while it is in front.
+            long wait = leftAt + 3000 - SystemClock.uptimeMillis();
+            if (wait > 0) { handler.postDelayed(dockMap, wait); return; }
+            if (!top) return;
+            leftAt = 0;
+        }
         if (page == SPLIT) { dockSplit(); return; }
         if (!started || asking || quick && panelOverMap() || page != HOME || mapWell == null || mapWell.getWidth() == 0 || !canDock()) return;
         Rect at = onScreen(mapWell);
@@ -2162,8 +2193,8 @@ public class MainActivity extends Activity {
         splitShown = one + two;
         mapShown = true;
         mapDockedAt = SystemClock.uptimeMillis();
-        windowed.add(one);
-        windowed.add(two);
+        java.util.Set<String> halves = windowed();
+        if (halves.add(one) | halves.add(two)) prefs.edit().putStringSet("windowed", halves).apply();
         place(two, j, b, () -> {
             if (page != SPLIT || picking >= 0 || dragging || !mapShown) return;
             mapDockedAt = SystemClock.uptimeMillis();
@@ -2173,37 +2204,42 @@ public class MainActivity extends Activity {
 
     /** One step at a time: Android does not run a probe that already has another app above it. */
     private void place(String app, Intent i, Rect at, Runnable then) {
-        probe(before -> {
-            if (startMap(i, at)) probe(after -> {
-                foundTask(app, before, after, at);
-                if (then != null) handler.postDelayed(then, 300); // After shrinkMap(), which brings this app to the front.
+        int mine = placing;
+        int[] first = new int[1];
+        first[0] = probe(before -> {
+            if (mine != placing || !startMap(i, at)) return; // The driver went to another page or app meanwhile.
+            boolean sure = probes == first[0]; // No other probe in between, so the numbers are about this app.
+            probe(after -> {
+                if (sure) foundTask(app, before, after, at, mine);
+                if (then != null && mine == placing) handler.postDelayed(then, 300); // After shrinkMap(), which brings this app to the front.
             });
         });
     }
 
-    private void probe(IntConsumer found) {
-        TaskProbe.found = found;
-        startActivity(new Intent(this, TaskProbe.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+    private int probe(IntConsumer found) {
+        TaskProbe.FOUND.put(++probes, found);
+        startActivity(new Intent(this, TaskProbe.class).putExtra("n", probes).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+        return probes;
     }
 
     /** A gap of two means that maps got a new task between the probes. */
-    private void foundTask(String app, int before, int after, Rect at) {
+    private void foundTask(String app, int before, int after, Rect at, int mine) {
         int task = prefs.getInt("task:" + app, 0);
         if (after - before == 2) {
             prefs.edit().putInt("task:" + app, before + 1).apply();
-            if (page == SPLIT || Build.VERSION.SDK_INT < 30) shrinkMap(before + 1, at, page); // Android shifts a new window that would exactly cover an older one.
+            if (page == SPLIT || Build.VERSION.SDK_INT < 30) shrinkMap(before + 1, at, page, mine); // Android shifts a new window that would exactly cover an older one.
         } else if (after - before == 1 && task > 0) {
             // It was open already, perhaps in full or in the place of another theme. The first call makes it a window, the second sets its size.
             int on = page;
-            shrinkMap(task, at, on);
-            handler.postDelayed(() -> shrinkMap(task, at, on), 250);
+            shrinkMap(task, at, on, mine);
+            handler.postDelayed(() -> shrinkMap(task, at, on, mine), 250);
         }
     }
 
     private int mapTask() { return prefs.getInt("task:" + mapPackage(), 0); }
 
-    private void shrinkMap(int task, Rect at, int on) {
-        if (page != on || on != HOME && on != SPLIT || on == SPLIT && (picking >= 0 || dragging || !at.equals(wellsAt[0]) && !at.equals(wellsAt[1]))) return;
+    private void shrinkMap(int task, Rect at, int on, int mine) {
+        if (mine != placing || page != on || on != HOME && on != SPLIT || on == SPLIT && (picking >= 0 || dragging || !at.equals(wellsAt[0]) && !at.equals(wellsAt[1]))) return;
         moveTask(task, at);
     }
 
@@ -2217,9 +2253,15 @@ public class MainActivity extends Activity {
 
     /** Other pages use the whole screen, so bring our own window above the map. */
     private void coverMap() {
-        if (!mapShown) return;
-        mapShown = false;
+        placing++;
+        if (!mapShown && !mapOut) return;
+        mapShown = mapOut = false;
         mapDockedAt = 0;
+        comeToFront();
+        handler.postDelayed(() -> { if (started && !top && leftAt == 0 && page != HOME && page != SPLIT) comeToFront(); }, 700); // The map came up all the same.
+    }
+
+    private void comeToFront() {
         startActivity(new Intent(this, MainActivity.class).putExtra("stay", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 

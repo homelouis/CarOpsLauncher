@@ -77,6 +77,10 @@ Press Home. If it happens again, read the crash log with the command above, swit
 
 These tablets use the place CarOps gives the map window but choose the size themselves, and CarOps cannot see that. Update CarOps: from 29 December 2026 the map card on Xiaomi, Redmi and POCO devices has an Open map (เปิดแผนที่) button that opens the map full screen. On an older version, turn off Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด). The same switch turns the map in the card back on.
 
+### The map stays on top of other pages or apps
+
+Versions up to 2026.12.29.0437 could do this when another page or app was opened right after going Home, or with an app that was used in split screen before. Press Home, wait a second and open it again, and update CarOps. If it still happens after the update, ask for the model of the unit and which page or app was opened. On some devices, such as Xiaomi tablets, windows may always float on top: turn off Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด).
+
 ### The map lies in the wrong place after changing the theme
 
 CarOps can only move a map window that it opened itself. Restart the unit, and CarOps opens the map in the right place.
