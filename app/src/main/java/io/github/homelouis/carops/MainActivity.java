@@ -480,7 +480,7 @@ public class MainActivity extends Activity {
         boolean home = homeShown();
         String bg = background();
         boolean moving = LiveView.SCENES.contains(bg);
-        look = new Look(home ? Look.unit(w, h) : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), prefs.getInt("glass", 4));
+        look = new Look(home ? Look.unit(w, h) : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), home, prefs.getInt("glass", 4));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(look.dark ? 0xFF17191C : 0xFFFBFCFD)); // Shows behind the top bar.
         // Dark icons on a light screen.
         if (Build.VERSION.SDK_INT >= 30) getWindow().getInsetsController().setSystemBarsAppearance(look.dark ? 0 : 8 | 16, 8 | 16);
@@ -1593,7 +1593,7 @@ public class MainActivity extends Activity {
         header(sheet, helpMusic ? Lang.t("เปิดสิทธิ์ควบคุมเพลง", "Turn on music control") : Lang.t("เปิดโหมดหน้าต่าง", "Turn on window mode"));
         LinearLayout card = box(true);
         card.setPadding(px(32), px(14), px(32), px(14));
-        backdrop.applyGlass(card, 30, look.sheet); // Readable with the glass set to clear, too.
+        backdrop.applyGlass(card, 30, 0);
         LinearLayout list = box(true);
         card.addView(scroll(list), size(-1, 0, 1));
         sheet.addView(card, size(-1, 0, 1));
@@ -1691,7 +1691,7 @@ public class MainActivity extends Activity {
                 row(c, Lang.t("เข็มทิศ", "Compass"), Lang.t("ใช้ทิศจาก GPS ตอนรถวิ่ง", "Uses the GPS heading while you drive"), toggle("compass"), 104, 60);
                 row(c, Lang.t("โหมดสี", "Colour mode"), Lang.t("อัตโนมัติ: มืดช่วง 18:00 ถึง 06:00", "Auto: dark from 18:00 to 06:00"), segments("mode", "auto", false, "light", Lang.t("สว่าง", "Light"), "dark", Lang.t("มืด", "Dark"), "auto", Lang.t("อัตโนมัติ", "Auto")), -2, 66);
                 row(c, Lang.t("ความสว่างหน้าจอ", "Screen brightness"), canBright() ? Lang.t("ปรับความสว่างของจอรถ", "Adjusts the car screen") : Lang.t("ต้องเปิดสิทธิ์ก่อน แตะแถบเพื่อเปิด", "Needs permission. Tap the slider to allow"), brightness(), 440, 56);
-                row(c, Lang.t("ความทึบของกระจก", "Glass opacity"), Lang.t("ทึบขึ้นจะอ่านง่ายตอนแดดแรง", "Higher is easier to read in bright sun"), glassSlider(), 440, 56);
+                row(c, Lang.t("ความทึบของกระจก", "Glass opacity"), Lang.t("ดูผลที่หน้าแรก ทึบขึ้นจะอ่านง่ายตอนแดดแรง", "Home page only. Higher suits bright sun"), glassSlider(), 440, 56);
                 row(c, Lang.t("แสงพื้นหลังตามความเร็ว", "Background glow follows speed"), Lang.t("ใช้กับพื้นหลังมาตรวัดและวงแหวน", "For the gauge and rings backgrounds"), toggle("glow"), 104, 60);
                 row(c, Lang.t("พื้นหลังเคลื่อนไหว", "Moving background"), Lang.t("เบาๆ จะขยับช้าลงและไม่มีฟ้าแลบ", "Gentle is slower and has no lightning"), motion(), -2, 66);
                 row(c, Lang.t("โหมดไลท์", "Lite mode"), Lang.t("เปิดเมื่อจอหน่วง ใช้แรมน้อยลง แต่ภาพรถคมน้อยลงและขยับถี่น้อยลง", "Turn on if the screen lags. Less memory, less sharp car, fewer frames"), toggle("lowMemory", false), 104, 60);
