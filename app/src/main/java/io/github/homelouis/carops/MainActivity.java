@@ -75,12 +75,13 @@ import java.util.function.IntConsumer;
 
 public class MainActivity extends Activity {
     private static final long SKIP_MS = 24 * 3_600_000L;
-    private static final int PICK_PHOTO = 1, ASK_LOCATION = 2, SLOTS = 6;
+    private static final int PICK_PHOTO = 1, ASK_LOCATION = 2, ASK_BLUETOOTH = 3, SLOTS = 6;
     private static final int MAP_SLOT = SLOTS, MUSIC_SLOT = SLOTS + 1; // Chosen on the same page as the app bar.
     private static final int MIN_SHARE = 30; // Percent. Narrower than this, map apps hide their buttons.
     private static final int DRIVE_MS = 45_000;
     private static final long PICK_MS = 10_000;
-    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5;
+    private static final int OBD_ROW = 38;
+    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5, OBD = 6;
     private static final int FULL = 1;
     private static final int FREEFORM = 5; // Android's windowing mode for apps in a window.
     /** Android 11, as on the Q11, does not shrink a full-screen app that is opened again with a smaller size. */
@@ -114,6 +115,9 @@ public class MainActivity extends Activity {
     private AudioManager audio;
     private MediaSessionManager sessions;
     private CarData car;
+    private Obd obd;
+    private LinearLayout obdRow;
+    private final TextView[] obdCells = new TextView[6]; // On the adapter's page.
     private Drive drive;
     private Care care;
     private Session session;
@@ -256,6 +260,7 @@ public class MainActivity extends Activity {
         care = new Care(prefs);
         car = new CarData(this, prefs, this::showCar, () -> { if (started && look != null) feed(); });
         drive = new Drive(this, prefs, car, this::onSpeed);
+        obd = new Obd(this, prefs, this::obdChanged, this::showObd);
         if (prefs.getBoolean("driveTime", true)) session = new Session(this, prefs);
         handler.post(driving);
         photo = BitmapFactory.decodeFile(photoFile().getPath());
@@ -295,6 +300,7 @@ public class MainActivity extends Activity {
         f.addAction("android.media.STREAM_MUTE_CHANGED_ACTION");
         registerReceiver(ticks, f);
         car.start();
+        obd.start();
         drive.start();
         connectMedia();
         handler.post(progress);
@@ -372,6 +378,7 @@ public class MainActivity extends Activity {
         unregisterReceiver(ticks);
         handler.removeCallbacks(progress);
         car.stop();
+        obd.stop();
         drive.stop();
         if (listening) sessions.removeOnActiveSessionsChangedListener(sessionListener);
         listening = false;
@@ -390,6 +397,7 @@ public class MainActivity extends Activity {
         unregisterReceiver(packages);
         unregisterReceiver(installs);
         unregisterReceiver(power);
+        obd.destroy();
         worker.shutdownNow();
         pictures.shutdownNow();
         super.onDestroy();
@@ -423,11 +431,13 @@ public class MainActivity extends Activity {
         if (openUpdate) { openUpdate = false; build(); }
         else if (page == SPLIT && picking >= 0 && splitApp(0) != null && splitApp(1) != null) pickFor(-1);
         else if (page == SETTINGS && section.equals("paint")) { section = "road"; build(); }
+        else if (page == OBD) go(SETTINGS);
         else if (page != HOME || quick) go(HOME); // Home never exits.
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
         if (code == ASK_LOCATION) { drive.start(); build(); }
+        if (code == ASK_BLUETOOTH) { if (obd.missing().length == 0) obd.search(); else build(); }
     }
 
     // ---- Screens ----
@@ -437,6 +447,7 @@ public class MainActivity extends Activity {
         openUpdate = false;
         if (to != HOME || page == SPLIT) coverMap();
         if (page == SPLIT && to != SPLIT) mapFails = mapGone(); // That was about the two apps, not the map card.
+        if (page == OBD && to != OBD) obd.endSearch();
         page = to;
         quick = false;
         if (!same) build();
@@ -494,6 +505,8 @@ public class MainActivity extends Activity {
         compass = null;
         strip = null;
         shownOdo = odo();
+        obdRow = null;
+        java.util.Arrays.fill(obdCells, null);
         mapWell = null;
         wells[0] = wells[1] = null;
         splitSpeed = null;
@@ -525,6 +538,7 @@ public class MainActivity extends Activity {
             else if (page == SETTINGS) settingsPage(sheet);
             else if (page == SPLIT) splitPicker(sheet);
             else if (page == HELP) helpPage(sheet);
+            else if (page == OBD) obdPage(sheet);
             else carePage(sheet);
             root.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
         }
@@ -924,6 +938,7 @@ public class MainActivity extends Activity {
     }
 
     private View gaugeCard(float height, boolean bare) {
+        if (obd.chosen() && !bare) height -= OBD_ROW + 8;
         LinearLayout card = box(true);
         if (!bare) {
             card.setPadding(px(20), px(height > 300 ? 16 : 10), px(20), px(height > 300 ? 16 : 6));
@@ -938,6 +953,7 @@ public class MainActivity extends Activity {
         });
         gauge.setOnLongClickListener(v -> car.trip >= 0 && editMeter());
         showCar();
+        showObd();
         if (session != null) gauge.setDrive(session.time());
         if (!prefs.getBoolean("compass", true)) card.addView(gauge, size(-1, 0, 1));
         else if (bare || height > 300) {
@@ -961,6 +977,11 @@ public class MainActivity extends Activity {
             scene.dialX = 640 - 640 * root.getWidth() / look.u / 1250 + x / look.u;
             scene.dialY = 750 - (root.getHeight() - y) / look.u;
         }));
+        if (obd.chosen() && !bare) { // Lying on a picture, the dial has them in its own frame.
+            LinearLayout.LayoutParams lp = size(-1, OBD_ROW, 0);
+            lp.topMargin = px(8);
+            card.addView(obdRow(), lp);
+        }
         if (!bare && height > 300 && prefs.getBoolean("careHome", true)) {
             gap(card, 10);
             strip = box(false);
@@ -972,6 +993,41 @@ public class MainActivity extends Activity {
             card.addView(strip, size(-1, 56, 0));
         }
         return card;
+    }
+
+    /** Coolant, gearbox and battery from the adapter, in one quiet line. */
+    private View obdRow() {
+        obdRow = box(false);
+        obdRow.setGravity(Gravity.CENTER);
+        obdRow.setPadding(px(20), 0, px(20), 0);
+        press(obdRow, 0, 14, v -> go(OBD));
+        for (int i = 0; i < GaugeView.ICONS.length; i++) {
+            if (i > 0) gap(obdRow, 24);
+            obdRow.addView(icon(GaugeView.ICONS[i], look.dim), size(24, 24, 0));
+            gap(obdRow, 7);
+            obdRow.addView(text("", 21, look.ink, false));
+        }
+        showObd();
+        return obdRow;
+    }
+
+    private static String degrees(int t) { return t == Obd.NONE ? "--" : t + "°"; }
+
+    private void showObd() {
+        String[] s = {degrees(obd.coolant), degrees(obd.gear), obd.volts < 0 ? "--" : String.format(Locale.US, "%.1f V", obd.volts), obd.odo == Obd.NONE ? "--" : String.format(Locale.US, "%,d", obd.odo) + Lang.t(" กม.", " km"),
+                obd.rpm == Obd.NONE ? "--" : String.format(Locale.US, "%,d", obd.rpm / 10 * 10), obd.codes == Obd.NONE ? "--" : obd.codes == 0 && !obd.light ? Lang.t("ปกติ", "OK") : obd.codes + Lang.t(" โค้ด", obd.codes == 1 ? " code" : " codes")};
+        if (gauge != null) gauge.setEngine(obd.rpm == Obd.NONE ? null : s[4], obd.known() ? new String[]{s[0], s[1], s[2]} : null);
+        if (obdRow != null) {
+            obdRow.setVisibility(obd.known() ? View.VISIBLE : View.GONE);
+            for (int i = 0; i < 3; i++) ((TextView) obdRow.getChildAt(i * 4 + 2)).setText(s[i]);
+            obdRow.setContentDescription(Lang.t("น้ำหล่อเย็น ", "Coolant ") + s[0] + Lang.t(" เกียร์ ", ", gearbox ") + s[1] + Lang.t(" แบตเตอรี่ ", ", battery ") + s[2]);
+        }
+        for (int i = 0; i < obdCells.length; i++) if (obdCells[i] != null) obdCells[i].setText(s[i]);
+    }
+
+    private void obdChanged() {
+        if (look == null) return;
+        if (page == OBD && !updateShown) build(); else showObd();
     }
 
     /** Shows the next care item. With nothing to switch between, opens the page. */
@@ -1615,6 +1671,54 @@ public class MainActivity extends Activity {
         words(list, Lang.t("ถ้าทำไม่ได้ CarOps ยังใช้ได้ แผนที่และแอปอื่นจะเปิดเต็มจอ", "If this does not work, you can still use CarOps. The map and other apps open full screen"));
     }
 
+    // ---- The OBD2 adapter ----
+
+    private String obdState() {
+        switch (obd.state) {
+            case Obd.ON: return Lang.t("ต่อแล้ว", "Connected");
+            case Obd.SILENT: return Lang.t("ต่อกล่องแล้ว แต่รถยังไม่ตอบ ลองสตาร์ทรถ", "The adapter answers, the car does not. Start the engine");
+            case Obd.FAILED: return Lang.t("ต่อไม่ได้ เช็กว่าเสียบอยู่ และไม่มีแอปอื่นใช้กล่องนี้", "Cannot connect. Is it plugged in, and not in use by another app?");
+            default: return Lang.t("กำลังต่อ", "Connecting");
+        }
+    }
+
+    private void obdPage(LinearLayout sheet) {
+        header(sheet, Lang.t("กล่อง OBD2", "OBD2 adapter"));
+        LinearLayout card = box(true);
+        card.setPadding(px(32), px(14), px(32), px(14));
+        backdrop.applyGlass(card, 30, 0);
+        LinearLayout list = box(true);
+        card.addView(scroll(list), size(-1, 0, 1));
+        sheet.addView(card, size(-1, 0, 1));
+        if (obd.chosen()) {
+            row(list, prefs.getString("obdName", "OBD2"), obdState(), pill(Lang.t("เลิกใช้", "Remove"), look.soft, look.ink, v -> obd.forget()), -2, 64);
+            String[][] rows = {{Lang.t("น้ำหล่อเย็น", "Coolant"), Lang.t("อุณหภูมิเครื่องยนต์", "Engine temperature")}, {Lang.t("น้ำมันเกียร์", "Gearbox fluid"), Lang.t("ตอนนี้อ่านได้จาก Honda บางรุ่น", "So far from some Hondas")},
+                    {Lang.t("แบตเตอรี่", "Battery"), Lang.t("วัดที่ช่อง OBD2", "Measured at the OBD2 socket")}, {Lang.t("เลขไมล์จากรถ", "Odometer from the car"), Lang.t("แตะเพื่อใช้เลขนี้ในดูแลรถ", "Tap to use it for car care")},
+                    {Lang.t("รอบเครื่อง", "Engine speed"), Lang.t("รอบต่อนาที", "Turns per minute")}, {Lang.t("ไฟเครื่องยนต์", "Check engine"), Lang.t("จำนวนโค้ดที่รถเก็บไว้ CarOps ไม่ลบโค้ด", "Codes the car has stored. CarOps never clears them")}};
+            for (int i : new int[]{0, 1, 4, 2, 5, 3}) {
+                TextView t = obdCells[i] = i != 3 ? text("", 27, look.ink, true) : pill("", look.soft, look.ink, v -> {
+                    if (obd.odo == Obd.NONE) return;
+                    setOdo(obd.odo);
+                    say(Lang.t("ใช้เลขไมล์นี้แล้ว", "Odometer set"));
+                });
+                row(list, rows[i][0], rows[i][1], t, -2, i != 3 ? -2 : 64);
+            }
+            showObd();
+            return;
+        }
+        words(list, Lang.t("เสียบกล่อง ELM327 แบบบลูทูธที่ช่อง OBD2 แล้วสตาร์ทรถ CarOps อ่านค่าอย่างเดียว ไม่สั่งอะไรรถ", "Plug a Bluetooth ELM327 adapter into the OBD2 socket and start the engine. CarOps only reads. It never changes anything in the car"));
+        if (!obd.hasBluetooth()) { words(list, Lang.t("เครื่องนี้ไม่มีบลูทูธที่แอปใช้ได้", "This unit has no Bluetooth that apps can use")); return; }
+        boolean on = obd.bluetoothOn(), may = obd.missing().length == 0;
+        row(list, Lang.t("ค้นหากล่อง", "Find the adapter"), !on ? Lang.t("เปิดบลูทูธก่อน", "Turn on Bluetooth first") : obd.searching ? Lang.t("กำลังค้นหา", "Searching") : Lang.t("ชื่อมักเป็น OBDII", "It is usually called OBDII"),
+                pill(on ? Lang.t("ค้นหา", "Search") : Lang.t("เปิด", "Open"), look.accent, look.onAccent, v -> {
+                    if (!on) open(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+                    else if (!may) requestPermissions(obd.missing(), ASK_BLUETOOTH);
+                    else obd.search();
+                }), -2, 64);
+        for (android.bluetooth.BluetoothDevice d : new ArrayList<>(obd.found))
+            row(list, String.valueOf(Obd.name(d)), Obd.likely(d) ? Lang.t("น่าจะเป็นกล่อง OBD2", "Looks like an OBD2 adapter") : Lang.t("อุปกรณ์บลูทูธ", "Bluetooth device"), pill(Lang.t("เลือก", "Choose"), look.soft, look.ink, v -> obd.choose(d)), -2, 64);
+    }
+
     private TextView words(LinearLayout list, String s) {
         TextView t = text(s, 20, look.dim, false);
         t.setSingleLine(false);
@@ -1712,6 +1816,7 @@ public class MainActivity extends Activity {
                         d -> set("limit", Math.max(30, Math.min(GaugeView.MAX, limit + d * 5)))), -2, 64);
                 row(c, Lang.t("แสดงบนหน้าหลัก", "Show on home screen"), Lang.t("โชว์รายการที่ใกล้ครบกำหนดที่สุด", "Shows the item due soonest"), toggle("careHome"), 104, 60);
                 row(c, Lang.t("เตือนล่วงหน้า", "Remind me early"), Lang.t("สำหรับรายการที่นับตามวันที่", "For items due on a date"), segments("warnDays", "30", false, "7", Lang.t("7 วัน", "7 days"), "15", Lang.t("15 วัน", "15 days"), "30", Lang.t("30 วัน", "30 days")), -2, 66);
+                row(c, Lang.t("กล่อง OBD2", "OBD2 adapter"), obd.chosen() ? obdState() : Lang.t("ความร้อนเครื่องและเกียร์ ไฟแบต และเลขไมล์จากรถ", "Temperatures, voltage and odometer from the car"), pill(obd.chosen() ? Lang.t("ดู", "View") : Lang.t("ตั้งค่า", "Set up"), look.soft, look.ink, v -> go(OBD)), -2, 64);
                 row(c, Lang.t("รายการดูแลรถ", "Car care items"), Lang.t("ทั้งหมด ", "Total: ") + care.items.size() + Lang.t(" รายการ", ""), pill(Lang.t("จัดการ", "Manage"), look.soft, look.ink, v -> go(CARE)), -2, 64);
                 break;
             case "map":

@@ -27,7 +27,11 @@ final class GaugeView extends View {
     private float shown;
     private int speed = -1;
     private boolean over;
-    private String fuel, trip, tripName, drive;
+    /** Coolant, gearbox, battery. */
+    static final int[] ICONS = {R.drawable.ic_coolant, R.drawable.ic_gearbox, R.drawable.ic_battery};
+    private String fuel, trip, tripName, drive, rpm;
+    private String[] warm;
+    private final android.graphics.drawable.Drawable[] icons = new android.graphics.drawable.Drawable[ICONS.length];
     private ValueAnimator anim;
 
     GaugeView(Context c, Look look, boolean bare, String style) {
@@ -68,6 +72,14 @@ final class GaugeView extends View {
         invalidate();
     }
 
+    /** Engine speed, and the three temperatures and volts that only the bare figures show. Null hides them. */
+    void setEngine(String rpm, String[] warm) {
+        if (java.util.Objects.equals(rpm, this.rpm) && java.util.Arrays.equals(warm, this.warm)) return;
+        this.rpm = rpm;
+        this.warm = warm;
+        invalidate();
+    }
+
     /** Size of the driving time below a dial, and the height that the dial then needs. At 18 it stays readable on a small card. */
     private float driveSize() { return Math.max(21, 18 * look.u / Math.max(.01f, Math.min(getWidth() / 360f, getHeight() / 330f))); }
     /** Clear of the fuel and distance figures, whose names end at 118. */
@@ -105,7 +117,7 @@ final class GaugeView extends View {
         String f = fuel, t = trip;
         fuel = trip = null;
         c.save();
-        c.translate(0, -26);
+        c.translate(0, -26); // The engine speed goes with it.
         drawFigures(c, 104);
         c.restore();
         fuel = f;
@@ -259,6 +271,11 @@ final class GaugeView extends View {
             p.setColor(look.ink);
             c.drawText(drive, left, 20 * u, p);
         }
+        if (rpm != null) {
+            p.setTextAlign(Paint.Align.RIGHT);
+            p.setColor(look.ink);
+            c.drawText(rpm + Lang.t(" รอบ", " rpm"), right, 20 * u, p);
+        }
         p.setColor(look.dim);
         float under = Math.min(h - 6 * u, y + 34 * u);
         if (fuel == null && trip == null) {
@@ -287,15 +304,18 @@ final class GaugeView extends View {
         p.setTextSize(size);
         p.setColor(over ? look.warn : look.ink);
         c.drawText(speed < 0 ? "--" : String.valueOf(speed), 0, 34, p);
+        if (rpm != null) figure(c, 0, rpm, Lang.t("รอบ/นาที", "rpm"), 24, 14, 34 - size * .72f - 36);
         boolean both = fuel != null && trip != null;
         if (fuel != null) figure(c, both ? -42 : 0, fuel, Lang.t("กม./ล.", "km/L"));
         if (trip != null) figure(c, both ? 27 : 0, trip, tripName);
     }
 
     private void drawBare(Canvas c) {
-        float w = getWidth(), h = getHeight(), n = Math.min(h * .72f, w * .42f), small = Math.max(20 * look.u, n * .17f), mid = w / 2;
-        boolean info = fuel != null || trip != null || drive != null;
-        float base = info ? h * .5f + n * .24f : h / 2 + n * .36f, y = Math.min(h - 40 * look.u, base + n * .12f);
+        boolean words = fuel != null || trip != null || drive != null, info = words || warm != null;
+        float w = getWidth(), h = getHeight(), high = (words && warm != null ? 72 : 38) * look.u, n = Math.min(h * .72f, w * .42f);
+        if (warm != null) n = Math.min(n, (h - high - 13 * look.u) / .76f); // Two lines below, and the speed stays clear of what is above it.
+        float small = Math.max(20 * look.u, n * .17f), mid = w / 2;
+        float base = info ? (h + 38 * look.u - high) * .5f + n * .24f : h / 2 + n * .36f, y = Math.min(h - high - 2 * look.u, base + n * .12f);
         if (info) base = Math.min(base, y - 11 * look.u); // On a low screen the line below must not touch the speed.
         String s = speed < 0 ? "--" : String.valueOf(speed), unit = speed < 0 ? Lang.t("รอ GPS", "No GPS") : Lang.t("กม./ชม.", "km/h");
         p.setStyle(Paint.Style.FILL);
@@ -303,7 +323,7 @@ final class GaugeView extends View {
         p.setTextAlign(Paint.Align.LEFT);
         p.setShadowLayer(16 * look.u, 0, 2 * look.u, look.shade);
         p.setTextSize(small);
-        float uw = p.measureText(unit);
+        float uw = Math.max(p.measureText(unit), rpm == null ? 0 : p.measureText("8,888" + Lang.t(" รอบ", " rpm")));
         p.setTextSize(n);
         float sw = p.measureText(s), x = mid - (sw + uw + n * .1f) / 2;
         p.setColor(over ? look.warn : look.ink);
@@ -311,6 +331,7 @@ final class GaugeView extends View {
         p.setTextSize(small);
         p.setColor(look.ink);
         c.drawText(unit, x + sw + n * .1f, base, p);
+        if (rpm != null) c.drawText(rpm + Lang.t(" รอบ", " rpm"), x + sw + n * .1f, base - small * 1.5f, p);
         p.clearShadowLayer();
         if (!info) return;
         String line = (fuel == null ? "" : fuel + " " + Lang.t("กม./ล.", "km/L")) + (fuel != null && trip != null ? "     " : "") + (trip == null ? "" : tripName.replace(Lang.t(" กม.", " km"), "") + " " + trip + Lang.t(" กม.", " km"));
@@ -321,10 +342,28 @@ final class GaugeView extends View {
         float wide = p.measureText(line), most = w - 64 * look.u;
         if (wide > most) p.setTextSize(p.getTextSize() * most / wide);
         float lw = Math.min(wide, most) / 2 + 20 * look.u;
+        float size = p.getTextSize(), side = 24 * look.u, near = 7 * look.u, apart = 24 * look.u, row = 0;
+        p.setTextSize(21 * look.u);
+        if (warm != null) for (String t : warm) row += side + near + p.measureText(t);
+        if (warm != null) lw = Math.max(words ? lw : 0, (row += apart * (warm.length - 1)) / 2 + 20 * look.u);
         p.setColor(look.veil);
-        c.drawRoundRect(mid - lw, y, mid + lw, y + 38 * look.u, 14 * look.u, 14 * look.u, p);
+        c.drawRoundRect(mid - lw, y, mid + lw, y + high, 14 * look.u, 14 * look.u, p);
         p.setColor(look.ink);
-        c.drawText(line, mid, y + 26.5f * look.u, p);
+        p.setTextSize(size);
+        if (words) c.drawText(line, mid, y + 26.5f * look.u, p);
+        if (warm == null) return;
+        p.setTextSize(21 * look.u);
+        p.setTextAlign(Paint.Align.LEFT);
+        float at = mid - row / 2, low = y + high - (words ? 13 : 11.5f) * look.u;
+        for (int i = 0; i < warm.length; i++) {
+            if (icons[i] == null) { icons[i] = getContext().getDrawable(ICONS[i]).mutate(); icons[i].setTint(look.dim); }
+            int top = Math.round(low - 19.5f * look.u);
+            icons[i].setBounds(Math.round(at), top, Math.round(at + side), Math.round(top + side));
+            icons[i].draw(c);
+            at += side + near;
+            c.drawText(warm[i], at, low, p);
+            at += p.measureText(warm[i]) + apart;
+        }
     }
 
     private void figure(Canvas c, float x, String value, String name) { figure(c, x, value, name, 21, 12, 101); }
