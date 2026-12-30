@@ -67,6 +67,12 @@ Press Home once. If the factory screen stays, set CarOps as Home again with the 
 
 On the unit: Settings > System > Original home screen (ตั้งค่า > ระบบ > หน้าหลักเดิม) and choose the factory one. Or follow "Go back to the factory home screen" in AI-INSTALL.md.
 
+### On the factory home screen, Google Maps still opens in a small window (กลับไปใช้หน้าหลักเดิมแล้วแผนที่ยังเป็นจอเล็ก)
+
+Android remembers the size of the map window by itself, outside CarOps. Clearing or removing CarOps does not change that. First turn off "Enable freeform windows" (เปิดใช้หน้าต่างรูปแบบอิสระ) in Developer options and really restart the unit: on many units turning the engine off only puts it to sleep.
+
+If the map is still small, the unit has window mode built in. Versions after v2026.12.30.0921 can put it right: open CarOps and tap Settings > System > Original home screen > Change (ตั้งค่า > ระบบ > หน้าหลักเดิม > เปลี่ยน). The map, and other apps, may show for a few seconds. Then choose the factory home screen. Do this before removing CarOps. If CarOps is already gone, install it again and do the same.
+
 ### The app closes or the screen stays black
 
 On Android 9, versions up to v2026.12.29.1308 sometimes close when GPS starts or its signal comes back. Update CarOps.

@@ -204,6 +204,7 @@ public class MainActivity extends Activity {
     private int picking = -1; // Which of the two is being chosen.
     private TextView splitSpeed;
     private boolean videoTold, dragging; // dragging: the line between the two apps is being moved.
+    private boolean leaving; // giveBack() is at work. Home stops it.
     private String openedApp; // Opened in full, to learn its task number when we are back.
     private int openedAfter, openedProbe;
 
@@ -456,6 +457,7 @@ public class MainActivity extends Activity {
         if (mapShown && !prefs.getBoolean("mapStays", false) && SystemClock.uptimeMillis() - mapDockedAt < 2500) mapWentAway(); // Once may be the driver, but not that fast every time.
         mapShown = false; // Home now lies on top of the map window.
         leftAt = 0;
+        leaving = false;
         if (page == HELP && helpAway) return; // Back from Android's settings, to the next step.
         if (guide != null && (helpAway || !prefs.getString("setup", "done").equals("done"))) { checkGuide(); return; }
         guide = null;
@@ -2756,8 +2758,8 @@ public class MainActivity extends Activity {
                         v -> askMusic()), -2, 64);
                 row(c, Lang.t("ตั้งค่าของจอรถ", "Car unit settings"), Lang.t("เสียง หน้าจอ Wi-Fi และบลูทูธ", "Sound, display, Wi-Fi and Bluetooth"), pill(Lang.t("เปิด", "Open"), look.soft, look.ink, v -> openCarSettings()), -2, 64);
                 row(c, Lang.t("ที่มาของรถและภาพ", "Cars and pictures by"), Lang.t("ผู้สร้างโมเดลรถและสัญญาอนุญาต", "The makers of the car models, and licences"), pill(Lang.t("ดู", "View"), look.soft, look.ink, v -> credits()), -2, 64);
-                row(c, Lang.t("หน้าหลักเดิม", "Original home screen"), Lang.t("สลับกลับไปใช้ launcher ที่มากับเครื่อง", "Switch back to the launcher that came with the unit"), pill(Lang.t("เปลี่ยน", "Change"), look.soft, look.ink,
-                        v -> open(new Intent(Settings.ACTION_HOME_SETTINGS))), -2, 64);
+                row(c, Lang.t("หน้าหลักเดิม", "Original home screen"), Lang.t("คืนแผนที่ให้เต็มจอ แล้วสลับไปใช้ launcher ที่มากับเครื่อง", "Makes the map full size again, then lets you choose the launcher of the unit"), pill(Lang.t("เปลี่ยน", "Change"), look.soft, look.ink,
+                        v -> giveBack(() -> open(new Intent(Settings.ACTION_HOME_SETTINGS)))), -2, 64);
         }
     }
 
@@ -3548,17 +3550,17 @@ public class MainActivity extends Activity {
             prefs.edit().putStringSet("windowed", halves).apply();
             return;
         }
-        openNoted(i, app, null);
+        openNoted(i, app, null, null);
     }
 
     /** Apps that are half of a pair. Kept over a restart, because Android keeps their windows too. */
     private java.util.Set<String> windowed() { return new java.util.HashSet<>(prefs.getStringSet("windowed", java.util.Collections.emptySet())); }
 
     /** Notes the task number before it, so that this app can become a window later. Opens it anyway if the probe is slow. Then gets the number of its task if that is a new one, or 0. */
-    private void openNoted(Intent i, String app, IntConsumer then) {
+    private void openNoted(Intent i, String app, Bundle how, IntConsumer then) {
         leave();
         boolean[] done = {false};
-        Runnable late = () -> { if (!done[0]) { done[0] = true; if (open(i) && then != null) then.accept(0); } };
+        Runnable late = () -> { if (!done[0]) { done[0] = true; if (open(i, how) && then != null) then.accept(0); } };
         handler.postDelayed(late, 400);
         probe(before -> {
             if (done[0]) return;
@@ -3567,7 +3569,7 @@ public class MainActivity extends Activity {
             openedApp = app;
             openedAfter = before;
             openedProbe = probes;
-            if (!open(i)) openedApp = null;
+            if (!open(i, how)) openedApp = null;
             else if (then != null) then.accept(before + 1);
         });
     }
@@ -3579,11 +3581,13 @@ public class MainActivity extends Activity {
         leftAt = SystemClock.uptimeMillis();
     }
 
-    private boolean open(Intent i) {
+    private boolean open(Intent i) { return open(i, null); }
+
+    private boolean open(Intent i, Bundle how) {
         leave();
         mapDockedAt = 0;
         try {
-            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+            startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED), how);
             return true;
         } catch (RuntimeException e) { // Not installed, or not exported by the vendor.
             leftAt = 0;
@@ -3624,10 +3628,72 @@ public class MainActivity extends Activity {
         if (!windowsAllowed()) { open(i); return; }
         int task = mapTask();
         Rect all = onScreen(stage);
-        openNoted(i, mapPackage(), fresh -> {
+        openNoted(i, mapPackage(), full(all), fresh -> {
             if (task > 0) moveTask(task, all, FULL);
             if (fresh > 0 && fresh != task) moveTask(fresh, all, FULL); // Even a new task gets the old small size back.
         });
+    }
+
+    private static Bundle full(Rect all) {
+        Bundle b = ActivityOptions.makeBasic().setLaunchBounds(all).toBundle();
+        b.putInt("android.activity.windowingMode", FULL);
+        return b;
+    }
+
+    /**
+     * Android keeps the size of the map window for good, also without CarOps and after a restart, and then the factory home screen opens
+     * maps small. So before the driver leaves, show every app that was a window once in full.
+     */
+    private void giveBack(Runnable then) {
+        if (leaving) return;
+        leaving = true;
+        java.util.List<Intent> all = new ArrayList<>();
+        java.util.Set<String> names = windowed();
+        names.add(mapPackage());
+        if (Build.VERSION.SDK_INT >= 29) for (String app : names) { // Also with window mode off: some units keep the windows all the same.
+            Intent i = getPackageManager().getLaunchIntentForPackage(app);
+            if (i != null) all.add(i);
+        }
+        giveBack(all, then);
+    }
+
+    private void giveBack(java.util.List<Intent> left, Runnable then) {
+        if (!leaving) return;
+        if (left.isEmpty()) { leaving = false; then.run(); return; }
+        Intent i = left.remove(0);
+        Rect all = onScreen(stage);
+        boolean[] done = {false};
+        Runnable next = () -> { if (!done[0]) { done[0] = true; giveBack(left, then); } };
+        int from = placing;
+        Runnable late = () -> { if (from == placing) next.run(); else leaving = false; }; // Should Android not run a probe, the driver must still get out.
+        handler.postDelayed(late, 2000);
+        probe(before -> {
+            handler.removeCallbacks(late);
+            if (done[0] || !leaving) return;
+            if (!open(i, full(all))) { next.run(); return; }
+            int mine = placing;
+            Runnable quiet = () -> { if (mine == placing) next.run(); else leaving = false; };
+            handler.postDelayed(quiet, 4000);
+            probe(after -> {
+                handler.removeCallbacks(quiet);
+                if (done[0] || !leaving) return;
+                int task = after - before == 2 ? before + 1 : prefs.getInt("task:" + i.getComponent().getPackageName(), 0);
+                if (task > 0) moveTask(task, all, FULL);
+                java.util.ArrayDeque<Integer> tries = new java.util.ArrayDeque<>();
+                for (int n = before - 1; n > 0 && tries.size() < 40; n--) if (n != getTaskId() && n != getTaskId() - 1) tries.add(n);
+                handler.postDelayed(() -> { // We are covered once the app is full. If not, its number is unknown, as in huntMap().
+                    if (mine != placing) leaving = false; else if (started) enlarge(tries, all, mine, next); else next.run();
+                }, 1500);
+            });
+        });
+    }
+
+    private void enlarge(java.util.ArrayDeque<Integer> tries, Rect all, int mine, Runnable next) {
+        if (mine != placing) leaving = false;
+        if (!leaving) return;
+        if (tries.isEmpty()) { handler.postDelayed(next, 500); return; }
+        moveTask(tries.poll(), all, FULL);
+        handler.postDelayed(() -> enlarge(tries, all, mine, next), 100);
     }
 
     /** 3-install.cmd turns on Android's window support; some units have it built in. */
