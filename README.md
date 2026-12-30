@@ -73,6 +73,8 @@ Speed comes from GPS, so there is nothing to wire up. The number turns red above
 
 **Trial: an OBD2 adapter.** With a Bluetooth ELM327 adapter, CarOps can show coolant, engine speed, battery voltage and, on some cars, gearbox temperature and odometer. It only reads. It has been tested with a simulated adapter, not in a real car yet.
 
+**The car's CAN bus.** A page in Settings finds the make from the unit's own setting and shows whether the car sends data, with a steering wheel that turns with yours. It has been tested with a simulated car, not on other makes yet.
+
 **Car data, on some Honda cars.** If the unit has the `com.spd.carinfo` service and a Raise CAN box for Honda, average fuel use and trip distance appear under the speed. Tap the dial to switch between trip A, trip B and the odometer. CarOps only reads this data and never sends anything to the car. The box does not send the total odometer, trip B or temperatures, so CarOps counts the first two itself. New, and not yet checked on a long drive.
 
 ## A coffee break every hour

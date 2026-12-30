@@ -183,6 +183,17 @@ This is a trial: it has been tested with a simulated adapter, not in a real car 
 
 What shows depends on the car. Coolant, engine speed and battery voltage work on most; gearbox temperature and odometer on a few. CarOps only reads, and never clears fault codes.
 
+### Does CarOps read my car's CAN bus? (CAN bus ของรถ)
+
+In versions after v2026.12.30.0651, open Settings > Driving and care > The car's CAN bus (ตั้งค่า > ขับขี่และดูแลรถ > CAN bus ของรถ). It finds the make by itself, from the CAN box and car that are already set on the unit. This page has been tested with a simulated car only.
+
+- **Connected (ต่อแล้ว):** the car sends data. Turn the steering wheel: the picture should turn with it. If it turns the other way, tap Swap (สลับ).
+- **Waiting for the car (รอรถส่งข้อมูล):** start the engine. If it stays like this, the car does not send its steering angle through this box.
+- **No CAN box is set on this unit (จอยังไม่ได้ตั้งกล่อง CAN):** the shop that fitted the unit has to set it. CarOps never changes it, because a wrong choice can stop the wheel buttons or the reversing camera.
+- **No CAN service that CarOps knows, or an FYT, MTCD or Topway unit:** CarOps cannot read the CAN data there yet. The road bends with GPS instead. Nothing is broken.
+
+On a car that has not been checked before, the road follows the wheel only after the angle agreed with GPS in a few corners both ways. To decide yourself, use Road follows the wheel (ถนนโค้งตามพวงมาลัย) on the same page.
+
 ### The speed differs from the dashboard
 
 Normal. CarOps measures with GPS, and dashboards usually show a little more than the real speed. Go by the dashboard.
@@ -298,7 +309,7 @@ Settings > Theme > Moving background (ตั้งค่า > ธีม > พื
 
 In version 2026.12.28.0925 and older, the road stayed straight on Hondas that share the steering angle. Update CarOps.
 
-Only some cars share the steering angle, and which way counts up differs. CarOps compares it with GPS in real corners and corrects itself after a few turns. Without the angle, the road bends from GPS, so only while driving.
+Only some cars share the steering angle, and which way counts up differs. CarOps compares it with GPS in real corners and corrects itself after a few turns. Newer versions also have a page to check and swap it: see "Does CarOps read my car's CAN bus?". Without the angle, the road bends from GPS, so only while driving.
 
 ## Other questions
 

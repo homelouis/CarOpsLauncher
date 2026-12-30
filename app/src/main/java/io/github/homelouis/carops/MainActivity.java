@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
     private static final int DRIVE_MS = 45_000;
     private static final long PICK_MS = 10_000;
     private static final int OBD_ROW = 38;
-    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5, OBD = 6, OBD_CAR = 7, DIAG = 8;
+    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5, OBD = 6, OBD_CAR = 7, DIAG = 8, CAN = 9;
     private static final int FULL = 1;
     private static final int FREEFORM = 5; // Android's windowing mode for apps in a window.
     /** Android 11, as on the Q11, does not shrink a full-screen app that is opened again with a smaller size. */
@@ -136,7 +136,13 @@ public class MainActivity extends Activity {
     private String shotScene = "";
     private boolean liveFails, enter = true;
     private long demoUntil;
-    private int wheelVotes;
+    private int votesRight, votesLeft; // How often the wheel agreed with GPS in corners each way, -4 to 4.
+    private int wheelSide, wheelOdd; // wheelOdd counts checks in a row where a turned wheel did not turn the car.
+    private long sideSince;
+    private WheelView canWheel; // The car's own page.
+    private TextView canAngle, canCaption;
+    private String canNow = "";
+    private final Runnable canTicks = this::canTick;
     private int page = HOME, slot = 0, selected = 0;
     private boolean quick, wasDark, fetching;
     private String section = "theme", undo;
@@ -327,7 +333,7 @@ public class MainActivity extends Activity {
         connectMedia();
         handler.post(progress);
         if (page == HELP) helpBack();
-        if (guide != null) checkGuide(); else if (page == DIAG) build();
+        if (guide != null) checkGuide(); else if (page == DIAG || page == CAN) build();
         if (look != null && (isDark() != wasDark || mustUpdate() != updateShown || lowMemory() && live == null && moving(background()))) build();
         checkUpdate(false);
         showAll();
@@ -387,6 +393,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onStop() {
         started = mapShown = mapOut = false;
+        handler.removeCallbacks(canTicks);
         handler.removeCallbacks(diagTicks);
         gps.stop();
         if (live != null) { live.show(false); live.onPause(); }
@@ -461,7 +468,7 @@ public class MainActivity extends Activity {
         else if (guide != null) backGuide();
         else if (page == SPLIT && picking >= 0 && splitApp(0) != null && splitApp(1) != null) pickFor(-1);
         else if (page == SETTINGS && section.equals("paint")) { section = "road"; build(); }
-        else if (page == OBD || page == DIAG) go(SETTINGS);
+        else if (page == OBD || page == DIAG || page == CAN) go(SETTINGS);
         else if (page == OBD_CAR && pickModel != null) { pickModel = null; build(); }
         else if (page == OBD_CAR) go(OBD);
         else if (page != HOME || quick) go(HOME); // Home never exits.
@@ -529,7 +536,7 @@ public class MainActivity extends Activity {
         boolean home = homeShown();
         String bg = background();
         boolean moving = LiveView.SCENES.contains(bg);
-        look = new Look(home ? Look.unit(w, h) : (guide != null || page == DIAG) && !updateShown && Look.tall(w, h) ? w / 880f : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), home, prefs.getInt("glass", 4));
+        look = new Look(home ? Look.unit(w, h) : (guide != null || page == DIAG || page == CAN) && !updateShown && Look.tall(w, h) ? w / 880f : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), home, prefs.getInt("glass", 4));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(look.dark ? 0xFF17191C : 0xFFFBFCFD)); // Shows behind the top bar.
         // Dark icons on a light screen.
         if (Build.VERSION.SDK_INT >= 30) getWindow().getInsetsController().setSystemBarsAppearance(look.dark ? 0 : 8 | 16, 8 | 16);
@@ -580,6 +587,7 @@ public class MainActivity extends Activity {
             else if (page == HELP) helpPage(sheet);
             else if (page == OBD) obdPage(sheet);
             else if (page == DIAG) diagPage(sheet);
+            else if (page == CAN) canPage(sheet);
             else if (page == OBD_CAR) obdCarPage(sheet);
             else carePage(sheet);
             root.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
@@ -591,6 +599,7 @@ public class MainActivity extends Activity {
         scrollKey = key;
         showAll();
         diagTick();
+        canTick();
     }
 
     // ---- Updates ----
@@ -2300,6 +2309,104 @@ public class MainActivity extends Activity {
         words(list, Lang.t("ถ้าทำไม่ได้ CarOps ยังใช้ได้ แผนที่และแอปอื่นจะเปิดเต็มจอ", "If this does not work, you can still use CarOps. The map and other apps open full screen"));
     }
 
+    // ---- The car's CAN bus ----
+
+    private String canName() {
+        String make = CarBox.make(car.code);
+        return make.isEmpty() ? Lang.t("รถรหัส ", "Car ") + CarBox.number(car.code) : make;
+    }
+
+    /** One line for Settings. */
+    private String canCar() {
+        switch (car.state()) {
+            case CarData.NO_SERVICE: return Lang.t("จอนี้ยังไม่รองรับ", "Not supported on this unit yet");
+            case CarData.NOT_SET: return Lang.t("จอยังไม่ได้ตั้งกล่อง CAN", "No CAN box is set on this unit");
+            default: return canName() + Lang.t("  รู้เองจากที่จอตั้งไว้", "  Found from the unit's own setting");
+        }
+    }
+
+    private String wheelNote() {
+        String use = prefs.getString("wheelUse", AUTO);
+        if (use.equals("off")) return Lang.t("ปิดไว้ ถนนโค้งตาม GPS", "Off. The road bends with GPS");
+        if (use.equals("on")) return Lang.t("ใช้พวงมาลัยเสมอ", "Always uses the wheel");
+        if (wheelUsed()) return car.proven() ? Lang.t("ใช้อยู่ รถนี้ลองแล้ว", "In use. This car is tested") : Lang.t("ใช้อยู่ ตรงกับ GPS แล้ว", "In use. It agrees with GPS");
+        return Lang.t("กำลังเทียบกับ GPS ในโค้งซ้ายและขวา ", "Comparing with GPS in corners both ways, ") + (votesRight * votesLeft < 0 ? 0 : Math.abs(votesRight + votesLeft)) + "/8";
+    }
+
+    private String canState() { return car.state() + " " + car.code + " " + wheelNote() + car.trip + " " + car.average + " " + car.trialTrip + " " + car.trialAverage; }
+
+    /** The wheel moves all the time. The rows are only made again when something in them has changed. */
+    private void canTick() {
+        handler.removeCallbacks(canTicks);
+        if (page != CAN || guide != null || updateShown || canWheel == null) return;
+        if (!canState().equals(canNow)) { build(); return; }
+        float wheel = car.wheel * prefs.getInt("wheelSign", 1);
+        canWheel.turn(wheel);
+        int d = Float.isNaN(wheel) ? 0 : Math.round(wheel);
+        canAngle.setText(Float.isNaN(wheel) ? "--" : d == 0 ? Lang.t("ตรง", "Straight") : (d > 0 ? Lang.t("ขวา ", "Right ") : Lang.t("ซ้าย ", "Left ")) + Math.abs(d) + "°");
+        canCaption.setText(car.state() < CarData.WAITING ? Lang.t("ไม่มีข้อมูลจากรถ", "No data from the car") : Float.isNaN(wheel) ? Lang.t("หมุนพวงมาลัยดู", "Turn the wheel to see") : Lang.t("พวงมาลัยของรถ", "The car's wheel"));
+        handler.postDelayed(canTicks, 200);
+    }
+
+    private void canPage(LinearLayout sheet) {
+        boolean tall = upright();
+        int state = car.state();
+        canNow = canState();
+        header(sheet, Lang.t("CAN bus ของรถ", "The car's CAN bus"));
+        LinearLayout body = box(tall), left = box(true);
+        left.setBackground(round(look.dark ? 0x1AFFFFFF : 0xFFE6EFF6, 36));
+        left.setGravity(Gravity.CENTER_HORIZONTAL);
+        left.setPadding(px(20), px(18), px(20), px(24));
+        canWheel = new WheelView(this, look, still());
+        left.addView(canWheel, size(-1, 0, 1));
+        gap(left, 8);
+        canAngle = text("--", 32, look.ink, true);
+        left.addView(canAngle, size(-2, -2, 0));
+        gap(left, 6);
+        canCaption = text("", 20, look.dim, false);
+        left.addView(canCaption, size(-2, -2, 0));
+        body.addView(left, tall ? size(-1, 0, 1) : size(400, -1, 0));
+        gap(body, 28);
+        LinearLayout side = box(true), card = box(true), list = box(true);
+        card.setPadding(px(28), px(6), px(28), px(6));
+        backdrop.applyGlass(card, 30, 0);
+        card.addView(scroll(list), size(-1, 0, 1));
+        side.addView(card, size(-1, 0, 1));
+        if (state == CarData.NO_SERVICE) {
+            String family = CarBox.family(this);
+            words(list, family.isEmpty() ? Lang.t("จอนี้ไม่มีบริการ CAN ที่ CarOps รู้จัก ถนนจะโค้งตาม GPS แทน", "This unit has no CAN service that CarOps knows. The road bends with GPS instead")
+                    : Lang.t("จอนี้เป็นตระกูล " + family + " ซึ่ง CarOps ยังอ่าน CAN ไม่ได้ ถนนจะโค้งตาม GPS แทน", "This is a " + family + " unit. CarOps cannot read its CAN data yet. The road bends with GPS instead"));
+            words(list, Lang.t("ถ้าอยากให้รองรับ ถ่ายรูปหน้านี้ส่งมา พร้อมบอกรุ่นรถและรุ่นจอ", "To ask for it, send a photo of this page with the models of the car and the unit"));
+        } else if (state == CarData.NOT_SET) {
+            words(list, Lang.t("จอนี้อ่าน CAN ได้ แต่ยังไม่ได้ตั้งว่าเป็นกล่องและรถอะไร ถ้ารถมีกล่อง CAN ให้ร้านที่ติดตั้งจอเลือกให้\nCarOps ไม่แก้ค่านี้ เพราะถ้าเลือกผิด ปุ่มพวงมาลัยหรือกล้องถอยอาจใช้ไม่ได้",
+                    "This unit can read CAN data, but no box and car are set. If the car has a CAN box, ask the shop to set it. CarOps never changes this: a wrong choice can stop the wheel buttons or the reversing camera"));
+        } else {
+            String box = CarBox.box(car.code);
+            TextView now = text(state == CarData.ON ? Lang.t("ต่อแล้ว", "Connected") : Lang.t("รอรถส่งข้อมูล", "Waiting for the car"), 21, state == CarData.ON ? look.accent : look.dim, true);
+            row(list, canName(), (box.isEmpty() ? "" : Lang.t("กล่อง ", "Box: ") + box + "  ") + Lang.t("รู้เองจากที่จอตั้งไว้", "Found from the unit's setting"), now, -2, -2);
+            row(list, Lang.t("ถนนโค้งตามพวงมาลัย", "Road follows the wheel"), wheelNote(), segments("wheelUse", AUTO, false, AUTO, Lang.t("อัตโนมัติ", "Auto"), "on", Lang.t("เปิด", "On"), "off", Lang.t("ปิด", "Off")), -2, 66);
+            row(list, Lang.t("ทิศพวงมาลัย", "Wheel direction"), Lang.t("ถ้ารูปหมุนกลับทางกับมือ ให้กดสลับ", "Swap it if the picture turns the other way"), pill(Lang.t("สลับ", "Swap"), look.soft, look.ink, v -> {
+                votesRight = votesLeft = 0;
+                prefs.edit().putInt("wheelSign", -prefs.getInt("wheelSign", 1)).apply();
+                canTick();
+            }), -2, 64);
+            boolean trial = !car.proven() && (car.trialAverage > 0 || car.trialTrip > 0);
+            float average = trial ? car.trialAverage : car.average, trip = trial ? car.trialTrip : car.trip;
+            String how = trial ? Lang.t("ค่าทดลอง เทียบกับหน้าปัดก่อน ยังไม่ขึ้นหน้าแรก", "On trial: compare it with the dial. Not on the home page yet") : Lang.t("แสดงใต้ความเร็วที่หน้าแรก", "Shown under the speed on the home page");
+            if (trial || car.proven()) row(list, Lang.t("สิ้นเปลืองเฉลี่ย", "Average fuel use"), how, text(average > 0 ? String.format(Locale.US, "%.1f", average) + Lang.t(" กม./ล.", " km/L") : "--", 25, look.ink, true), -2, -2);
+            if (trial || car.proven()) row(list, Lang.t("ทริป A", "Trip A"), how, text(trip > 0 ? distance(trip) + Lang.t(" กม.", " km") : "--", 25, look.ink, true), -2, -2);
+        }
+        row(list, Lang.t("กล่อง OBD2", "OBD2 adapter"), obd.chosen() ? obdState() : Lang.t("ความร้อน รอบเครื่อง และแบตเตอรี่", "Temperatures, engine speed and battery"), pill(obd.chosen() ? Lang.t("ดู", "View") : Lang.t("ตั้งค่า", "Set up"), look.soft, look.ink, v -> go(OBD)), -2, 64);
+        gap(side, 14);
+        side.addView(text(Lang.t("อ่านอย่างเดียว ไม่สั่งอะไรรถ รูปหน้านี้ไม่มีข้อมูลส่วนตัว", "Only reads, never controls the car. This page shows nothing private"), 19, look.ink, false), size(-1, -2, 0));
+        gap(side, 4);
+        TextView unit = text((state >= CarData.WAITING ? "CAN " + CarBox.number(car.code) + "   " : "") + unitLine(), 18, look.dim, false);
+        unit.setSingleLine(false);
+        side.addView(unit, size(-1, -2, 0));
+        body.addView(side, tall ? size(-1, 0, 1.45f) : size(0, -1, 1));
+        sheet.addView(body, size(-1, 0, 1));
+    }
+
     // ---- The OBD2 adapter ----
 
     private static final String OBD_ORDER = "CGSTVL";
@@ -2596,6 +2703,7 @@ public class MainActivity extends Activity {
                         d -> set("limit", Math.max(30, Math.min(GaugeView.MAX, limit + d * 5)))), -2, 64);
                 row(c, Lang.t("แสดงบนหน้าหลัก", "Show on home screen"), Lang.t("โชว์รายการที่ใกล้ครบกำหนดที่สุด", "Shows the item due soonest"), toggle("careHome"), 104, 60);
                 row(c, Lang.t("เตือนล่วงหน้า", "Remind me early"), Lang.t("สำหรับรายการที่นับตามวันที่", "For items due on a date"), segments("warnDays", "30", false, "7", Lang.t("7 วัน", "7 days"), "15", Lang.t("15 วัน", "15 days"), "30", Lang.t("30 วัน", "30 days")), -2, 66);
+                row(c, Lang.t("CAN bus ของรถ", "The car's CAN bus"), canCar(), pill(Lang.t("ดู", "View"), look.soft, look.ink, v -> go(CAN)), -2, 64);
                 row(c, Lang.t("กล่อง OBD2", "OBD2 adapter"), obd.chosen() ? obdState() : Lang.t("ความร้อนเครื่องและเกียร์ ไฟแบต และเลขไมล์จากรถ", "Temperatures, voltage and odometer from the car"), pill(obd.chosen() ? Lang.t("ดู", "View") : Lang.t("ตั้งค่า", "Set up"), look.soft, look.ink, v -> go(OBD)), -2, 64);
                 row(c, Lang.t("รายการดูแลรถ", "Car care items"), Lang.t("ทั้งหมด ", "Total: ") + care.items.size() + Lang.t(" รายการ", ""), pill(Lang.t("จัดการ", "Manage"), look.soft, look.ink, v -> go(CARE)), -2, 64);
                 break;
@@ -2847,19 +2955,34 @@ public class MainActivity extends Activity {
     private float steer() {
         float wheel = car.wheel, bend = Math.max(-.95f, Math.min(.95f, drive.bend / .012f));
         float seen = (float) (35 * Math.log((1 + bend) / (1 - bend))); // Undoes the tanh in Road.step().
-        if (Float.isNaN(wheel)) return seen;
+        if (Float.isNaN(wheel) || !wheelUsed()) return seen;
         return Math.abs(wheel) < 8 ? 0 : wheel * prefs.getInt("wheelSign", 1);
     }
 
-    /** Cars differ in which way counts up, so compare with GPS in real corners and remember the answer. */
+    /** A car that nobody has checked has to agree with GPS in a few real corners first. The driver can also decide. */
+    private boolean wheelUsed() {
+        String use = prefs.getString("wheelUse", AUTO);
+        return use.equals("on") || use.equals(AUTO) && (car.proven() || prefs.getInt("wheelProven", 0) == car.code);
+    }
+
+    /** Cars differ in which way counts up, so compare with GPS in real corners and remember the answer. Corners both ways have to agree: a stuck value fits only one. */
     private void learnWheel() {
         float wheel = car.wheel;
-        if (drive.speed > 12 && Math.abs(drive.bend) > .006f && Math.abs(wheel) > 25) wheelVotes += drive.bend * wheel > 0 ? 1 : -1;
-        if (Math.abs(wheelVotes) >= 8) {
-            int sign = wheelVotes > 0 ? 1 : -1;
-            if (sign != prefs.getInt("wheelSign", 1)) prefs.edit().putInt("wheelSign", sign).apply();
-            wheelVotes = 0;
+        int side = Float.isNaN(wheel) || Math.abs(wheel) <= 25 ? 0 : wheel > 0 ? 1 : -1;
+        if (side != wheelSide) { wheelSide = side; sideSince = SystemClock.elapsedRealtime(); wheelOdd = 0; }
+        if (side == 0 || drive.speed <= 12 || SystemClock.elapsedRealtime() - sideSince < 2500) return; // GPS sees a corner a moment after the hands do.
+        if (Math.abs(drive.bend) > .006f) {
+            wheelOdd = 0;
+            int vote = drive.bend * side > 0 ? 1 : -1;
+            if (drive.bend > 0) votesRight = Math.max(-4, Math.min(4, votesRight + vote)); else votesLeft = Math.max(-4, Math.min(4, votesLeft + vote));
+        } else if (drive.speed > 40 && Math.abs(drive.bend) < .0005f && Math.abs(wheel) > 60) { // Turned, but the car goes straight on: not a steering angle.
+            wheelOdd++;
         }
+        boolean odd = wheelOdd >= 12; // About five seconds.
+        if (!odd && (Math.abs(votesRight) < 4 || Math.abs(votesLeft) < 4)) return;
+        if (!odd && votesRight == votesLeft) prefs.edit().putInt("wheelSign", votesRight > 0 ? 1 : -1).putInt("wheelProven", car.code).apply();
+        else prefs.edit().remove("wheelProven").apply();
+        votesRight = votesLeft = wheelOdd = 0;
     }
 
     /** A small picture from the app itself: backgrounds, cars and the album cover. */
