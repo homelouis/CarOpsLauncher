@@ -116,7 +116,7 @@ public class MainActivity extends Activity {
     private MediaSessionManager sessions;
     private CarData car;
     private Obd obd;
-    private LinearLayout obdRow;
+    private EngineRow obdRow;
     private final TextView[] obdCells = new TextView[6]; // On the adapter's page.
     private Drive drive;
     private Care care;
@@ -980,7 +980,10 @@ public class MainActivity extends Activity {
         if (obd.chosen() && !bare) { // Lying on a picture, the dial has them in its own frame.
             LinearLayout.LayoutParams lp = size(-1, OBD_ROW, 0);
             lp.topMargin = px(8);
-            card.addView(obdRow(), lp);
+            obdRow = new EngineRow(this, look);
+            press(obdRow, 0, 14, v -> go(OBD));
+            card.addView(obdRow, lp);
+            showObd();
         }
         if (!bare && height > 300 && prefs.getBoolean("careHome", true)) {
             gap(card, 10);
@@ -995,22 +998,6 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    /** Coolant, gearbox and battery from the adapter, in one quiet line. */
-    private View obdRow() {
-        obdRow = box(false);
-        obdRow.setGravity(Gravity.CENTER);
-        obdRow.setPadding(px(20), 0, px(20), 0);
-        press(obdRow, 0, 14, v -> go(OBD));
-        for (int i = 0; i < GaugeView.ICONS.length; i++) {
-            if (i > 0) gap(obdRow, 24);
-            obdRow.addView(icon(GaugeView.ICONS[i], look.dim), size(24, 24, 0));
-            gap(obdRow, 7);
-            obdRow.addView(text("", 21, look.ink, false));
-        }
-        showObd();
-        return obdRow;
-    }
-
     private static String degrees(int t) { return t == Obd.NONE ? "--" : t + "°"; }
 
     private void showObd() {
@@ -1019,7 +1006,7 @@ public class MainActivity extends Activity {
         if (gauge != null) gauge.setEngine(obd.rpm == Obd.NONE ? null : s[4], obd.known() ? new String[]{s[0], s[1], s[2]} : null);
         if (obdRow != null) {
             obdRow.setVisibility(obd.known() ? View.VISIBLE : View.GONE);
-            for (int i = 0; i < 3; i++) ((TextView) obdRow.getChildAt(i * 4 + 2)).setText(s[i]);
+            obdRow.set(new String[]{s[0], s[1], s[2]});
             obdRow.setContentDescription(Lang.t("น้ำหล่อเย็น ", "Coolant ") + s[0] + Lang.t(" เกียร์ ", ", gearbox ") + s[1] + Lang.t(" แบตเตอรี่ ", ", battery ") + s[2]);
         }
         for (int i = 0; i < obdCells.length; i++) if (obdCells[i] != null) obdCells[i].setText(s[i]);
