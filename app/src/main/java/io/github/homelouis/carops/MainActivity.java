@@ -286,6 +286,7 @@ public class MainActivity extends Activity {
         drive = new Drive(this, prefs, car, this::onSpeed);
         gps = new GpsCheck(this);
         obd = new Obd(this, prefs, this::obdChanged, this::showObd);
+        obd.unitMake = CarBox.listed(android.provider.Settings.System.getInt(getContentResolver(), "SETTING_FACTORY_CAR", 0));
         if (prefs.getBoolean("driveTime", true)) session = new Session(this, prefs);
         handler.post(driving);
         photo = BitmapFactory.decodeFile(photoFile().getPath());
@@ -2427,6 +2428,7 @@ public class MainActivity extends Activity {
 
     private String obdNote(char kind) {
         Obd.Slot s = obdSlot(kind);
+        if (s != null && obd.blind && obd.state == Obd.ON) return Lang.t("กล่อง OBD2 ตัวนี้อ่านค่านี้ไม่ได้ ต้องใช้รุ่นที่รองรับ", "This adapter cannot read it. It takes a better one");
         if (s != null && s.answers && s.trial) return Lang.t("ค่าทดลอง ยังไม่ยืนยันกับรถปีนี้ ให้เทียบก่อนเชื่อ", "On trial: not confirmed for this year. Compare it first");
         if (s != null && !s.answers && obd.state == Obd.ON) return obd.toTry > 0 ? Lang.t("กำลังลองถามรถ", "Asking the car") : Lang.t("รถคันนี้ไม่ตอบค่านี้", "This car does not answer");
         switch (kind) {
@@ -2554,7 +2556,7 @@ public class MainActivity extends Activity {
 
     private String obdState() {
         switch (obd.state) {
-            case Obd.ON: return Lang.t("ต่อแล้ว", "Connected");
+            case Obd.ON: return obd.blind ? Lang.t("ต่อแล้ว อ่านได้แค่ค่าพื้นฐาน กล่องรุ่นนี้อ่านความร้อนเกียร์กับเลขไมล์ไม่ได้", "Connected. This adapter reads only the basics, not gearbox temperature or odometer") : Lang.t("ต่อแล้ว", "Connected");
             case Obd.SILENT: return Lang.t("ต่อกล่องแล้ว แต่รถยังไม่ตอบ ลองสตาร์ทรถ", "The adapter answers, the car does not. Start the engine");
             case Obd.FAILED: return Lang.t("ต่อไม่ได้ เช็กว่าเสียบอยู่ และไม่มีแอปอื่นใช้กล่องนี้", "Cannot connect. Is it plugged in, and not in use by another app?");
             default: return Lang.t("กำลังต่อ", "Connecting");
@@ -2602,8 +2604,34 @@ public class MainActivity extends Activity {
                     else if (!may) requestPermissions(obd.missing(), ASK_BLUETOOTH);
                     else obd.search();
                 }), -2, 64);
+        boolean seen = false;
+        for (android.bluetooth.BluetoothDevice d : obd.found) seen |= Obd.likely(d);
+        if (!seen && on && may && obd.searched && !obd.searching) hiddenRows(list); // Above the phones and televisions.
         for (android.bluetooth.BluetoothDevice d : new ArrayList<>(obd.found))
             row(list, String.valueOf(Obd.name(d)), Obd.likely(d) ? Lang.t("น่าจะเป็นกล่อง OBD2", "Looks like an OBD2 adapter") : Lang.t("อุปกรณ์บลูทูธ", "Bluetooth device"), pill(Lang.t("เลือก", "Choose"), look.soft, look.ink, v -> obd.choose(d)), -2, 64);
+        if (seen && on && may && obd.searched && !obd.searching) hiddenRows(list);
+    }
+
+    private void hiddenRows(LinearLayout list) {
+        row(list, Lang.t("ไม่เห็นกล่องในรายการ", "The adapter is not in the list"), Lang.t("จอบางรุ่นซ่อนกล่องราคาถูก ลองต่อตรงได้", "Some units hide cheap adapters. Try to connect directly"),
+                pill(Lang.t("ลองต่อ", "Try"), look.soft, look.ink, v -> obd.chooseHidden()), -2, 64);
+        row(list, Lang.t("ใส่ที่อยู่บลูทูธเอง", "Type the Bluetooth address"), Lang.t("ถ้าลองต่อแล้วไม่ติด ดูที่อยู่ได้จากแอปสแกนบลูทูธในมือถือ", "If that fails. A Bluetooth scanner app on a phone shows the address"),
+                pill(Lang.t("ใส่", "Type"), look.soft, look.ink, v -> typeAddress()), -2, 64);
+    }
+
+    private void typeAddress() {
+        asking = true;
+        coverMap();
+        EditText e = new EditText(this);
+        e.setSingleLine();
+        e.setHint("AA:BB:CC:11:22:33");
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        new AlertDialog.Builder(this, dialogTheme()).setTitle(Lang.t("ที่อยู่บลูทูธของกล่อง", "The adapter's Bluetooth address")).setView(e)
+                .setPositiveButton(Lang.t("ต่อ", "Connect"), (d, w) -> {
+                    if (!obd.chooseAddress(e.getText().toString())) say(Lang.t("ต้องมีตัวเลขและตัวอักษร A ถึง F รวม 12 ตัว", "It has 12 digits or letters A to F"));
+                }).setNegativeButton(Lang.t("ยกเลิก", "Cancel"), null)
+                .setOnDismissListener(d -> { asking = false; if (page == HOME) dockMapSoon(); }).show();
+        e.requestFocus();
     }
 
     private TextView words(LinearLayout list, String s) {

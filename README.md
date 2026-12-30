@@ -71,7 +71,7 @@ Speed comes from GPS, so there is nothing to wire up. The number turns red above
 
 <img src="docs/car-data.gif" width="400" alt="Tapping the speedometer to switch between trip A, trip B and the odometer">
 
-**Trial: an OBD2 adapter.** With a Bluetooth ELM327 adapter, CarOps can show coolant, engine speed, battery voltage and, on some cars, gearbox temperature and odometer. It only reads. It has been tested with a simulated adapter, not in a real car yet.
+**Trial: an OBD2 adapter.** With a Bluetooth ELM327 adapter, CarOps can show coolant, engine speed, battery voltage and, on some cars, gearbox temperature and odometer. It only reads. The first three have been read in one real car, a 2016 Honda Civic. The rest needs a good adapter: many cheap ones cannot do it.
 
 **The car's CAN bus.** A page in Settings finds the make from the unit's own setting and shows whether the car sends data, with a steering wheel that turns with yours. It has been tested with a simulated car, not on other makes yet.
 

@@ -175,7 +175,7 @@ Without that page:
 
 ### How do I use an OBD2 adapter? (กล่อง OBD2)
 
-This is a trial: it has been tested with a simulated adapter, not in a real car yet.
+This is a trial. Coolant, engine speed and battery voltage have been read in one real car, a 2016 Honda Civic, with a cheap ELM327 v1.5. Gearbox temperature and odometer have only been tested with a simulated adapter.
 
 1. Plug a Bluetooth ELM327 adapter into the car's OBD2 socket and start the engine.
 2. In Settings > Driving and care > OBD2 adapter (ตั้งค่า > ขับขี่และดูแลรถ > กล่อง OBD2), choose the adapter.
@@ -193,6 +193,19 @@ In versions after v2026.12.30.0651, open Settings > Driving and care > The car's
 - **No CAN service that CarOps knows, or an FYT, MTCD or Topway unit:** CarOps cannot read the CAN data there yet. The road bends with GPS instead. Nothing is broken.
 
 On a car that has not been checked before, the road follows the wheel only after the angle agreed with GPS in a few corners both ways. To decide yourself, use Road follows the wheel (ถนนโค้งตามพวงมาลัย) on the same page.
+
+### The OBD2 adapter is not in the list (หากล่อง OBD2 ไม่เจอ)
+
+Some units, such as the Alpha Coustic Q11, hide cheap adapters from every app and from their own Bluetooth page. In versions after v2026.12.30.0845:
+
+1. Plug in the adapter and turn the car on. Disconnect it from any phone or other app.
+2. On the OBD2 adapter page tap Search (ค้นหา) and wait until it ends.
+3. Next to The adapter is not in the list (ไม่เห็นกล่องในรายการ), tap Try (ลองต่อ). CarOps calls the addresses that cheap adapters usually have and pairs by itself. It can take a minute.
+4. If that fails, find the adapter's address with a Bluetooth scanner app on a phone, and enter it with Type (ใส่).
+
+### Gearbox temperature says the adapter cannot read it (กล่อง OBD2 ตัวนี้อ่านค่านี้ไม่ได้)
+
+Many cheap ELM327 copies answer OK when told which part of the car to ask, and then ignore it. They can read coolant, engine speed and voltage, but not gearbox temperature or the odometer, and changing the app does not help. It takes an adapter that supports the full ELM327 commands with 29-bit addresses and classic Bluetooth.
 
 ### The speed differs from the dashboard
 

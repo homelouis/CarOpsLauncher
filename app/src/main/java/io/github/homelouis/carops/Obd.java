@@ -38,6 +38,9 @@ final class Obd {
     static final int NONE = Integer.MIN_VALUE;
     private static final String TAG = "CarOpsObd";
     private static final UUID SERIAL = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    /** Some units (Alpha Coustic Q11) hide devices that do not say what they are, and cheap adapters do not. Those mostly share a few addresses, so call them directly. */
+    private static final String HIDDEN = "hidden";
+    private static final String[] USUAL = {"AA:BB:CC:11:22:33", "00:1D:A5:68:98:8B", "00:1D:A5:68:98:8A", "00:0D:18:00:00:01", "11:22:33:DD:EE:FF"};
     /** Set while the car's own number is looked at, and after it did not help. */
     static final int LOOKING = 1, UNKNOWN = 2;
 
@@ -69,6 +72,10 @@ final class Obd {
     final Slot gear = new Slot('G', 2000), oil = new Slot('L', 5000), charge = new Slot('S', 5000), pack = new Slot('T', 5000), odo = new Slot('O', 60_000);
     private final Slot[] slots = {gear, odo, charge, pack, oil};
     volatile int detecting;
+    /** The make set on the unit for its CAN box, for cars that do not tell their number. */
+    volatile String unitMake;
+    /** Cheap copies say OK to an address and then ask everyone anyway. Then a gearbox cannot be asked, and an answer may come from the wrong place. */
+    volatile boolean blind;
     /** Questions tried and to try while a new car is looked at, or 0 of 0. */
     volatile int tried, toTry;
     private volatile boolean again;
@@ -97,21 +104,22 @@ final class Obd {
     // ---- Choosing an adapter ----
 
     final List<BluetoothDevice> found = new ArrayList<>();
-    boolean searching;
+    boolean searching, searched;
     private boolean listens;
-    private int pins;
+    private volatile int pins;
+    private volatile String calling = "";
     private final BroadcastReceiver radio = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             BluetoothDevice d = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
             String a = i.getAction();
-            if (BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(a)) { searching = false; changed.run(); }
+            if (BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(a)) { searched |= searching; searching = false; changed.run(); }
             else if (BluetoothDevice.ACTION_PAIRING_REQUEST.equals(a)) pair(d, i);
             else if (d != null && name(d) != null && !found.contains(d)) { found.add(d); sort(); changed.run(); }
         }
 
         /** These adapters all use one of two codes. If neither fits, the unit asks the driver as usual. */
         private void pair(BluetoothDevice d, Intent i) {
-            if (d == null || !d.getAddress().equals(address()) || pins > 1 || i.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1) != BluetoothDevice.PAIRING_VARIANT_PIN) return;
+            if (d == null || !d.getAddress().equals(calling) || pins > 1 || i.getIntExtra(BluetoothDevice.EXTRA_PAIRING_VARIANT, -1) != BluetoothDevice.PAIRING_VARIANT_PIN) return;
             try {
                 if (d.setPin((pins++ == 0 ? "1234" : "0000").getBytes(StandardCharsets.UTF_8))) abortBroadcast();
             } catch (RuntimeException e) { Log.w(TAG, "pin", e); }
@@ -212,12 +220,23 @@ final class Obd {
         context.registerReceiver(radio, f);
     }
 
-    void choose(BluetoothDevice d) {
+    void choose(BluetoothDevice d) { choose(d.getAddress(), String.valueOf(name(d))); }
+
+    /** For a unit that does not show the adapter. */
+    void chooseHidden() { choose(HIDDEN, "OBDII"); }
+
+    /** Typed by hand. False when it is not a Bluetooth address. */
+    boolean chooseAddress(String typed) {
+        String hex = typed.replaceAll("[^0-9A-Fa-f]", "").toUpperCase(Locale.ROOT);
+        if (hex.length() != 12) return false;
+        choose(hex.replaceAll("(..)(?!$)", "$1:"), "OBDII");
+        return true;
+    }
+
+    private void choose(String address, String name) {
         endSearch();
         close();
-        pins = 0;
-        prefs.edit().putString("obd", d.getAddress()).putString("obdName", String.valueOf(name(d))).apply();
-        listen(true);
+        prefs.edit().putString("obd", address).putString("obdName", name).apply();
         start();
         changed.run();
     }
@@ -289,7 +308,9 @@ final class Obd {
             hangUp();
             clear();
             // Calling all the time would take radio time from the phone and the music.
-            to(++tries >= 3 ? FAILED : CONNECTING);
+            boolean hidden = address().equals(HIDDEN);
+            to(++tries >= 3 || hidden ? FAILED : CONNECTING);
+            if (hidden && tries >= 2) return; // Nobody at the usual addresses.
             main.post(measured);
             try { Thread.sleep(Math.min(60_000, 3000L << Math.min(tries, 5))); } catch (InterruptedException e) { return; }
         }
@@ -301,7 +322,7 @@ final class Obd {
         if (l != null) try { l.close(); } catch (IOException e) { Log.w(TAG, "close", e); }
     }
 
-    private void connect() throws IOException {
+    private void connect() throws IOException, InterruptedException {
         String a = address();
         if (a.startsWith("tcp:")) { // Adapters with Wi-Fi speak the same language. Not offered on screen yet.
             Socket s = new Socket();
@@ -314,7 +335,17 @@ final class Obd {
         BluetoothAdapter b = bluetooth();
         if (b == null || !b.isEnabled()) throw new IOException("Bluetooth is off");
         try {
-            BluetoothDevice d = b.getRemoteDevice(a);
+            BluetoothDevice d = null;
+            if (a.equals(HIDDEN)) {
+                for (String u : USUAL) {
+                    if (d == null && mine() && pair(b, b.getRemoteDevice(u))) d = b.getRemoteDevice(u);
+                }
+                if (d == null) throw new IOException("no adapter at the usual addresses");
+                prefs.edit().putString("obd", d.getAddress()).apply();
+            } else {
+                d = b.getRemoteDevice(a);
+                pair(b, d);
+            }
             if (b.isDiscovering()) b.cancelDiscovery();
             IOException last = null;
             for (int way = 0; way < 3 && mine(); way++) {
@@ -338,6 +369,30 @@ final class Obd {
         } catch (SecurityException e) { throw new IOException("not allowed"); }
     }
 
+    /** Most units pair by themselves on the first call, some refuse the call instead. So pair first. */
+    private boolean pair(BluetoothAdapter b, BluetoothDevice d) throws InterruptedException {
+        if (d.getBondState() == BluetoothDevice.BOND_BONDED) return true;
+        calling = d.getAddress();
+        pins = 0;
+        main.post(() -> listen(true));
+        for (int n = 0; n < 2 && mine(); n++) {
+            if (b.isDiscovering()) b.cancelDiscovery();
+            Thread.sleep(300);
+            if (!d.createBond()) break;
+            boolean began = false;
+            for (int i = 0; i < 150 && mine(); i++) { // Up to 30 seconds: the driver may have to type a code.
+                Thread.sleep(200);
+                int s = d.getBondState();
+                if (s == BluetoothDevice.BOND_BONDED) { Log.i(TAG, "paired " + n); return true; }
+                if (s == BluetoothDevice.BOND_BONDING) began = true;
+                else if (began || i > 40) break;
+            }
+            if (pins == 0) break; // It never asked for a code: not here.
+        }
+        Log.i(TAG, "not paired, codes tried " + pins);
+        return false;
+    }
+
     private void talk() throws IOException, InterruptedException {
         silences = 0;
         reset();
@@ -352,6 +407,8 @@ final class Obd {
             if (again) for (Slot s : slots) s.reset(); // Another car was chosen. Its number is read once it answers.
         }
         send("ATST64", 2000); // Up to 0.4 s for the long answers.
+        blind = wide() && nobody() && nobody();
+        if (blind) Log.i(TAG, "adapter ignores addresses");
         to(ON);
         again = true;
         long warmAt = 0, minuteAt = 0, voltsAt = 0, probeAt = 0;
@@ -409,6 +466,12 @@ final class Obd {
         for (String s : new String[]{"ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"}) send(s, 2000);
     }
 
+    /** Whether an address that no car uses gets an answer. */
+    private boolean nobody() throws IOException, InterruptedException {
+        head("DA99", "", false);
+        return data(send("0100", 5000), "4100") != null;
+    }
+
     /** Whether the car answers, and in which of the adapter's languages. */
     private boolean wakes() throws IOException, InterruptedException {
         if (!header.isEmpty()) reset(); // From the try with a fixed language.
@@ -439,6 +502,7 @@ final class Obd {
         }
         if (!mine() || !car().isEmpty()) return true; // Chosen by hand in the meantime.
         if (car == null && !told) return false;
+        if (car == null && unitMake != null) car = unitMake + "||";
         Log.i(TAG, "car number: " + (car == null ? "no use" : car));
         if (car != null) prefs.edit().putString("obdCar", car).putBoolean("obdCarFound", true).apply();
         detecting = car == null ? UNKNOWN : 0;
@@ -473,7 +537,7 @@ final class Obd {
 
     private boolean wide() { return protocol == 7 || protocol == 9; }
     private boolean narrow() { return protocol == 6 || protocol == 8; }
-    private boolean fits(ObdCars.Ask a) { return a.to.length() == 4 ? wide() : narrow(); }
+    private boolean fits(ObdCars.Ask a) { return !blind && (a.to.length() == 4 ? wide() : narrow()); }
 
     private void pause(long ms) throws InterruptedException { Thread.sleep(ms); }
 

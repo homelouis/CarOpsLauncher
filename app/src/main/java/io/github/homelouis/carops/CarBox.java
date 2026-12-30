@@ -21,6 +21,18 @@ final class CarBox {
         return m >= 1 && m <= MAKES.length ? MAKES[m - 1] : "";
     }
 
+    /** The make as the OBD2 list calls it, or null when the code does not say it clearly. */
+    static String listed(int code) {
+        String m = make(code);
+        switch (m) {
+            case "GM": return "Chevrolet";
+            case "Haval": case "Great Wall": return "GWM";
+            case "SAIC / MG": return "MG";
+            case "BYD": case "Changan": case "Ford": case "Honda": case "Mazda": case "Mitsubishi": case "Nissan": case "Toyota": case "Volkswagen": return m;
+            default: return null;
+        }
+    }
+
     static String box(int code) {
         int b = code >>> 24;
         return b < BOXES.length ? BOXES[b] : "";
