@@ -29,6 +29,12 @@ adb shell appops get io.github.homelouis.carops REQUEST_INSTALL_PACKAGES
 adb logcat -d -b crash
 ```
 
+## First start
+
+### Open the setup guide again (ตัวช่วยตั้งค่า)
+
+Settings > System > Setup guide (ตั้งค่า > ระบบ > ตัวช่วยตั้งค่า). It lists the home screen, location, map app, window mode, music app and permissions, with a button for whatever is still off. On a first install it opens by itself, one question at a time, and can be skipped.
+
 ## Connecting the computer
 
 ### The computer cannot find the car screen
@@ -145,7 +151,15 @@ Split screen pauses video apps above 5 km/h.
 
 ## Speed and weather
 
-### The speed stays at 0 or is missing
+### The speed stays at 0 or is missing (GPS ไม่ขึ้น)
+
+Open Settings > System > System check (ตั้งค่า > ระบบ > ตรวจเครื่อง) in the open air. It shows the satellites the unit hears, says what is wrong with the GPS, and has a button for what can be fixed:
+
+- **No satellites at all:** the GPS aerial behind the unit is often loose or not plugged in. Maps may still find the car by Wi-Fi, but that gives no speed.
+- **Hears satellites, but too weakly:** move the aerial near the windscreen, or tap Reset GPS and wait 3 to 5 minutes in the open.
+- **Only the approximate location is allowed:** allow the precise one.
+
+Without that page:
 
 1. Speed comes from GPS. Under a roof or in a car park it does not work, and after starting it can take a few minutes with open sky.
 2. Check Settings > System > Location (ตั้งค่า > ระบบ > ตำแหน่ง) says Allowed, and that location is on in the unit's own settings.

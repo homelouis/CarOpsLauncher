@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
     private static final int DRIVE_MS = 45_000;
     private static final long PICK_MS = 10_000;
     private static final int OBD_ROW = 38;
-    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5, OBD = 6, OBD_CAR = 7;
+    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5, OBD = 6, OBD_CAR = 7, DIAG = 8;
     private static final int FULL = 1;
     private static final int FREEFORM = 5; // Android's windowing mode for apps in a window.
     /** Android 11, as on the Q11, does not shrink a full-screen app that is opened again with a smaller size. */
@@ -150,6 +150,15 @@ public class MainActivity extends Activity {
     private int playInk = 0xFF07243C;
     private GaugeView gauge;
     private CompassView compass;
+    // The check page, which looks again twice a second.
+    private GpsCheck gps;
+    private final List<CheckRow> diagRows = new ArrayList<>();
+    private TextView diagTitle, diagCount, diagCaption;
+    private long diagBorn;
+    private boolean diagNew;
+    private Boolean online; // Null while the answer is on its way.
+    private final Runnable diagTicks = this::diagTick;
+
     // The questions of the first start. The page lies over all others while guide names its step.
     private String guide;
     private final List<String> guideSteps = new ArrayList<>();
@@ -269,6 +278,7 @@ public class MainActivity extends Activity {
         care = new Care(prefs);
         car = new CarData(this, prefs, this::showCar, () -> { if (started && look != null) feed(); });
         drive = new Drive(this, prefs, car, this::onSpeed);
+        gps = new GpsCheck(this);
         obd = new Obd(this, prefs, this::obdChanged, this::showObd);
         if (prefs.getBoolean("driveTime", true)) session = new Session(this, prefs);
         handler.post(driving);
@@ -296,6 +306,7 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(installs, done, RECEIVER_NOT_EXPORTED); else registerReceiver(installs, done);
         power = Parked.listen(this, this::onPower);
         loadApps();
+        closeOthers();
         String setup = prefs.getString("setup", null);
         if (setup != null && !setup.equals("done")) resumeGuide(setup);
         else if (setup == null && !prefs.contains("side") && freshInstall()) startGuide();
@@ -316,7 +327,7 @@ public class MainActivity extends Activity {
         connectMedia();
         handler.post(progress);
         if (page == HELP) helpBack();
-        if (guide != null) checkGuide();
+        if (guide != null) checkGuide(); else if (page == DIAG) build();
         if (look != null && (isDark() != wasDark || mustUpdate() != updateShown || lowMemory() && live == null && moving(background()))) build();
         checkUpdate(false);
         showAll();
@@ -376,6 +387,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onStop() {
         started = mapShown = mapOut = false;
+        handler.removeCallbacks(diagTicks);
+        gps.stop();
         if (live != null) { live.show(false); live.onPause(); }
         demoUntil = 0;
         // A window leaves us visible. If maps covered us instead, it was already open in full. Android gives apps no way
@@ -448,7 +461,7 @@ public class MainActivity extends Activity {
         else if (guide != null) backGuide();
         else if (page == SPLIT && picking >= 0 && splitApp(0) != null && splitApp(1) != null) pickFor(-1);
         else if (page == SETTINGS && section.equals("paint")) { section = "road"; build(); }
-        else if (page == OBD) go(SETTINGS);
+        else if (page == OBD || page == DIAG) go(SETTINGS);
         else if (page == OBD_CAR && pickModel != null) { pickModel = null; build(); }
         else if (page == OBD_CAR) go(OBD);
         else if (page != HOME || quick) go(HOME); // Home never exits.
@@ -516,7 +529,7 @@ public class MainActivity extends Activity {
         boolean home = homeShown();
         String bg = background();
         boolean moving = LiveView.SCENES.contains(bg);
-        look = new Look(home ? Look.unit(w, h) : guide != null && !updateShown && Look.tall(w, h) ? w / 880f : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), home, prefs.getInt("glass", 4));
+        look = new Look(home ? Look.unit(w, h) : (guide != null || page == DIAG) && !updateShown && Look.tall(w, h) ? w / 880f : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), home, prefs.getInt("glass", 4));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(look.dark ? 0xFF17191C : 0xFFFBFCFD)); // Shows behind the top bar.
         // Dark icons on a light screen.
         if (Build.VERSION.SDK_INT >= 30) getWindow().getInsetsController().setSystemBarsAppearance(look.dark ? 0 : 8 | 16, 8 | 16);
@@ -537,6 +550,7 @@ public class MainActivity extends Activity {
         splitSpeed = null;
         scroller = null;
         guideBody = null;
+        diagRows.clear();
 
         useLive(moving, bg, home);
         backdrop = new Backdrop(this, look, bg, photo, moving && home, !moving ? null : bg.equals(shotScene) ? shot : thumb(bg));
@@ -565,6 +579,7 @@ public class MainActivity extends Activity {
             else if (page == SPLIT) splitPicker(sheet);
             else if (page == HELP) helpPage(sheet);
             else if (page == OBD) obdPage(sheet);
+            else if (page == DIAG) diagPage(sheet);
             else if (page == OBD_CAR) obdCarPage(sheet);
             else carePage(sheet);
             root.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
@@ -575,6 +590,7 @@ public class MainActivity extends Activity {
         }
         scrollKey = key;
         showAll();
+        diagTick();
     }
 
     // ---- Updates ----
@@ -675,7 +691,10 @@ public class MainActivity extends Activity {
         Collections.addAll(guideSteps, prefs.getString("setupSteps", "end").split(","));
         guide = guideSteps.contains(at) ? at : "hello";
         guideBorn = SystemClock.uptimeMillis();
-        // Chosen as the home screen, Android opens a second one of us as that, at the same step. The first is of no use any more.
+    }
+
+    /** Opened from its icon and later as the home screen, there are two of us. The first is of no use any more. */
+    private void closeOthers() {
         if (getIntent().hasCategory(Intent.CATEGORY_HOME)) for (android.app.ActivityManager.AppTask task : getSystemService(android.app.ActivityManager.class).getAppTasks()) {
             android.app.ActivityManager.RecentTaskInfo info = task.getTaskInfo();
             if (info != null && info.id != getTaskId() && info.baseIntent.getComponent() != null && info.baseIntent.getComponent().getClassName().equals(MainActivity.class.getName())) task.finishAndRemoveTask();
@@ -1047,6 +1066,205 @@ public class MainActivity extends Activity {
         r.addView(t, size(-2, state == null ? 46 : -2, 0));
         r.setContentDescription(name + ", " + (state == null ? todo : state));
         rows.addView(r, state == null ? guideOff++ : -1, size(-1, 58, 0));
+    }
+
+    // ---- System check ----
+
+    private static final int WAIT = 0, FINE = 1, HINT = 2, WRONG = 3;
+
+    /** What a check found, and what the driver can do about it. */
+    private static final class Found {
+        final int state;
+        final String text, todo;
+        final Runnable fix;
+        Found(int state, String text) { this(state, text, null, null); }
+        Found(int state, String text, String todo, Runnable fix) { this.state = state; this.text = text; this.todo = todo; this.fix = fix; }
+    }
+
+    private final class CheckRow {
+        final String name;
+        final java.util.function.Supplier<Found> test;
+        TextView mark, text, fix;
+        Found now;
+        CheckRow(String name, java.util.function.Supplier<Found> test) { this.name = name; this.test = test; }
+
+        void show(Found f) {
+            if (now != null && now.state == f.state && now.text.equals(f.text)) { now = f; return; }
+            boolean pop = now != null && now.state != f.state && !still();
+            now = f;
+            mark.setText(f.state == WAIT ? "…" : f.state == FINE ? "✓" : "!");
+            mark.setTextColor(f.state == FINE ? look.onAccent : f.state == WAIT ? look.dim : look.dark ? 0xFF1B0D09 : 0xFFFFFFFF);
+            mark.setBackground(round(f.state == FINE ? look.accent : f.state == WAIT ? look.soft : f.state == HINT ? look.dark ? 0xFFFFC46B : 0xFFB26A00 : look.warn, 22));
+            text.setText(f.text);
+            fix.setVisibility(f.todo == null ? View.GONE : View.VISIBLE);
+            fix.setText(f.todo);
+            fix.setContentDescription(f.todo + ", " + name);
+            if (pop) {
+                mark.setScaleX(.4f);
+                mark.setScaleY(.4f);
+                mark.animate().scaleX(1).scaleY(1).setDuration(380).setInterpolator(new android.view.animation.OvershootInterpolator(2.4f)).start();
+            }
+        }
+    }
+
+    private void openDiag() {
+        diagBorn = SystemClock.uptimeMillis();
+        diagNew = true;
+        online = null;
+        worker.execute(() -> {
+            boolean ok = Update.online();
+            runOnUiThread(() -> online = ok);
+        });
+        go(DIAG);
+    }
+
+    private boolean diagShown() { return page == DIAG && guide == null && !updateShown; }
+
+    private void diagTick() {
+        handler.removeCallbacks(diagTicks);
+        if (!diagShown() || diagRows.isEmpty()) { gps.stop(); return; }
+        if (locationOn()) gps.start(); else gps.stop();
+        long open = SystemClock.uptimeMillis() - diagBorn;
+        int bad = 0, waits = 0;
+        for (int i = 0; i < diagRows.size(); i++) {
+            CheckRow r = diagRows.get(i);
+            r.show(open < 350 + i * 160 && !still() ? new Found(WAIT, Lang.t("กำลังตรวจ", "Checking")) : r.test.get()); // One after another.
+            if (r.now.state == WAIT) waits++; else if (r.now.state != FINE) bad++;
+        }
+        boolean asking = !still() && open < 350 + diagRows.size() * 160;
+        diagTitle.setText(asking ? Lang.t("กำลังตรวจ", "Checking") : bad > 0 ? Lang.t("เจอ " + bad + " ข้อที่ควรดู", bad == 1 ? "1 thing to look at" : bad + " things to look at") : waits > 0 ? Lang.t("กำลังตรวจ", "Checking") : Lang.t("ปกติทุกข้อ", "All good"));
+        boolean fix = gps.fix();
+        diagCount.setText(!drive.allowed() || !locationOn() ? "--" : !gps.reports && fix ? "GPS" : Lang.t("ดาวเทียม ", "Satellites ") + gps.used + "/" + gps.sky.length);
+        diagCaption.setText(!drive.allowed() || !locationOn() ? Lang.t("ตำแหน่งยังปิดอยู่", "Location is off") : fix ? Lang.t("จับตำแหน่งได้ คลาดเคลื่อน ", "Position found, within ") + Math.round(gps.accuracy) + Lang.t(" ม.", " m")
+                : Lang.t("กำลังหาตำแหน่ง ", "Searching, ") + gps.waited() + Lang.t(" วินาที", " s"));
+        handler.postDelayed(diagTicks, 500);
+    }
+
+    /** From the permission up to the speed: the first thing that is missing explains the rest. */
+    private Found checkGps() {
+        String turn = Lang.t("เปิด", "Turn on");
+        if (!drive.allowed()) return new Found(WRONG, roughly() ? Lang.t("ได้แค่ตำแหน่งคร่าว ๆ ต้องเปิดตำแหน่งที่แน่นอน", "Only the approximate location is allowed. It needs the precise one") : Lang.t("CarOps ยังไม่ได้สิทธิ์ตำแหน่ง", "CarOps may not use the location"), turn, () -> openGuide("place"));
+        if (!locationOn()) return new Found(WRONG, Lang.t("จอปิดตำแหน่งอยู่", "Location is off on this unit"), turn, () -> open(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
+        if (!gps.exists()) return new Found(WRONG, Lang.t("จอไม่มี GPS ให้แอปใช้ ความเร็วจะไม่ขึ้น ถามร้านที่ติดตั้ง", "This unit offers no GPS to apps, so there is no speed. Ask the shop that installed it"));
+        if (gps.fix()) return new Found(FINE, gps.speed ? Lang.t("ใช้ได้ ความเร็วขึ้นเมื่อรถวิ่ง", "Works. The speed shows when you drive") : Lang.t("ใช้ได้ จอไม่ส่งความเร็วมา CarOps คำนวณจากระยะทางแทน", "Works. The unit sends no speed, so CarOps works it out from the distance"));
+        String map = gps.net() ? Lang.t(" แผนที่ยังรู้ตำแหน่งจาก Wi-Fi ได้ แต่จะไม่มีความเร็ว", " Maps can still find you by Wi-Fi, but that gives no speed") : "";
+        int waited = gps.waited();
+        String again = Lang.t("รีเซ็ต GPS", "Reset GPS");
+        if (gps.sky.length == 0) return waited < 45 ? new Found(WAIT, Lang.t("กำลังหาดาวเทียม ต้องอยู่กลางแจ้ง", "Looking for satellites. The car must be in the open"))
+                : new Found(WRONG, Lang.t("ไม่ได้ยินดาวเทียมเลย ถ้าอยู่กลางแจ้งแล้ว สายเสา GPS หลังจอมักหลวมหรือไม่ได้เสียบ", "No satellites at all. If the car is in the open, the GPS aerial behind the unit is often loose or not plugged in") + map, again, this::resetGps);
+        return waited < 90 ? new Found(WAIT, Lang.t("ได้ยินดาวเทียม " + gps.sky.length + " ดวง รอจับตำแหน่ง", "Hears " + gps.sky.length + " satellites. Waiting for a position"))
+                : new Found(HINT, Lang.t("ได้ยินดาวเทียมแต่สัญญาณอ่อน ย้ายเสา GPS ไปใกล้กระจกหน้า หรือลองรีเซ็ต", "Hears satellites, but too weakly. Move the GPS aerial near the windscreen, or try a reset") + map, again, this::resetGps);
+    }
+
+    private void resetGps() {
+        say(gps.reset() ? Lang.t("ล้างข้อมูล GPS แล้ว จอดกลางแจ้งรอ 3 ถึง 5 นาที", "GPS data cleared. Wait 3 to 5 minutes in the open") : Lang.t("จอนี้ไม่ให้แอปรีเซ็ต GPS ลองรีสตาร์ทจอแทน", "This unit does not let apps reset the GPS. Restart the unit instead"));
+    }
+
+    private Found checkHome() {
+        if (!isHome()) return new Found(HINT, Lang.t("ยังใช้หน้าหลักเดิมอยู่ แผนที่อาจหายเวลาแตะจอ", "Another home screen is chosen. The map may vanish when you touch the screen"), Lang.t("ตั้ง", "Set"), () -> openGuide("home"));
+        if (!getIntent().hasCategory(Intent.CATEGORY_HOME)) return new Found(HINT, Lang.t("เปิดจากไอคอน แผนที่จะหายเวลาแตะจอ กดเปิดใหม่เป็นหน้าหลัก", "Opened from its icon, so the map vanishes when you touch the screen. Open it again as the home screen"), Lang.t("เปิดใหม่", "Reopen"), this::asHome);
+        return new Found(FINE, Lang.t("CarOps เป็นหน้าหลัก", "CarOps is the home screen"));
+    }
+
+    private Found checkMap() {
+        if (mapApp() == null) return apps.isEmpty() ? new Found(WAIT, Lang.t("กำลังตรวจ", "Checking")) : new Found(WRONG, Lang.t("ไม่เจอแอปแผนที่ที่เลือกไว้", "The chosen map app is not here"), Lang.t("เลือก", "Choose"), () -> openGuide("map"));
+        if (Build.VERSION.SDK_INT < 29) return new Found(FINE, Lang.t(mapName() + " เปิดเต็มจอ", mapName() + " opens full screen"));
+        if (!prefs.getBoolean("embed", true)) return new Found(FINE, Lang.t(mapName() + " เปิดเต็มจอ การ์ดแผนที่ปิดไว้ในตั้งค่า", mapName() + " opens full screen. The map card is off in Settings"));
+        if (!windowsOn()) return new Found(HINT, Lang.t("ยังไม่ได้เปิดโหมดหน้าต่าง แผนที่จึงไม่ขึ้นบนหน้าหลัก", "Window mode is off, so the map does not show on the home screen"), Lang.t("วิธีเปิด", "How to"), () -> openGuide("window"));
+        if (!windowsAllowed()) return new Found(HINT, Lang.t("เปิดโหมดหน้าต่างแล้ว ต้องรีสตาร์ทจอก่อน", "Window mode is on. Restart the unit first"));
+        if (mapGone()) return new Found(HINT, Lang.t("จอนี้เคยปิดหน้าต่างแผนที่เอง ลองใหม่ได้", "This unit closed the map window by itself. You can try again"), Lang.t("ลองใหม่", "Try again"), () -> set("embed", true));
+        return new Found(FINE, Lang.t(mapName() + " ขึ้นบนหน้าหลักได้", mapName() + " can show on the home screen"));
+    }
+
+    private Found checkMusic() {
+        if (!listening) return new Found(HINT, Lang.t("ยังไม่ได้เปิดสิทธิ์ ชื่อเพลงและปุ่มเพลงใช้ไม่ได้", "Not allowed yet, so the song and its buttons do not work"), Lang.t("เปิด", "Turn on"), () -> openGuide("access"));
+        if (media == null) return new Found(FINE, Lang.t("เปิดสิทธิ์แล้ว ยังไม่มีแอปไหนเล่นเพลง", "Allowed. No app is playing now"));
+        String from = media.getPackageName();
+        for (App a : apps) if (a.component.getPackageName().equals(from)) from = a.label;
+        return new Found(FINE, Lang.t("เห็นเพลงจาก ", "Sees the music of ") + from);
+    }
+
+    private Found checkOnline() {
+        return online == null ? new Found(WAIT, Lang.t("กำลังตรวจ", "Checking")) : online ? new Found(FINE, Lang.t("ใช้ได้ อากาศและอัปเดตทำงาน", "Works. Weather and updates can load"))
+                : new Found(HINT, Lang.t("ต่อเน็ตไม่ได้ อากาศและอัปเดตจะไม่ขึ้น", "No connection, so no weather and no updates"), "Wi-Fi", () -> open(new Intent(Settings.ACTION_WIFI_SETTINGS)));
+    }
+
+    /** Many units show a newer Android than they run, so this goes by the number that apps get. No serial numbers: the page is made to be photographed. */
+    private String unitLine() {
+        int sdk = Build.VERSION.SDK_INT;
+        String real = sdk <= 31 ? String.valueOf(sdk - 19) : sdk == 32 ? "12" : String.valueOf(sdk - 20);
+        return "CarOps " + Update.current(this) + "   Android " + real + (Build.VERSION.RELEASE.startsWith(real) ? "" : Lang.t(" (จอแสดง ", " (shown as ") + Build.VERSION.RELEASE + ")") + "   " + stage.getWidth() + " x " + stage.getHeight() + "   " + Build.MANUFACTURER + " " + Build.MODEL;
+    }
+
+    private void diagPage(LinearLayout sheet) {
+        boolean tall = upright(), come = diagNew && !still();
+        diagNew = false;
+        LinearLayout head = header(sheet, "");
+        diagTitle = (TextView) head.getChildAt(0);
+        LinearLayout body = box(tall);
+        LinearLayout sky = box(true);
+        sky.setBackground(round(look.dark ? 0x1AFFFFFF : 0xFFE6EFF6, 36));
+        sky.setGravity(Gravity.CENTER_HORIZONTAL);
+        sky.setPadding(px(20), px(18), px(20), px(24));
+        sky.addView(new SkyView(this, look, gps, still()), size(-1, 0, 1));
+        gap(sky, 8);
+        diagCount = text("--", 32, look.ink, true);
+        sky.addView(diagCount, size(-2, -2, 0));
+        gap(sky, 6);
+        diagCaption = text("", 20, look.dim, false);
+        sky.addView(diagCaption, size(-2, -2, 0));
+        body.addView(sky, tall ? size(-1, 0, 1) : size(400, -1, 0));
+        gap(body, 28);
+        LinearLayout list = box(true);
+        diagRows.add(new CheckRow("GPS", this::checkGps));
+        diagRows.add(new CheckRow(Lang.t("หน้าหลัก", "Home screen"), this::checkHome));
+        diagRows.add(new CheckRow(Lang.t("แผนที่", "Map"), this::checkMap));
+        diagRows.add(new CheckRow(Lang.t("เพลง", "Music"), this::checkMusic));
+        diagRows.add(new CheckRow(Lang.t("อินเทอร์เน็ต", "Internet"), this::checkOnline));
+        for (int i = 0; i < diagRows.size(); i++) {
+            CheckRow r = diagRows.get(i);
+            LinearLayout l = box(false);
+            l.setGravity(Gravity.CENTER_VERTICAL);
+            l.setPadding(0, px(14), 0, px(14));
+            r.mark = text("", 21, look.dim, true);
+            r.mark.setGravity(Gravity.CENTER);
+            l.addView(r.mark, size(44, 44, 0));
+            gap(l, 20);
+            LinearLayout words = box(true);
+            words.addView(text(r.name, 24, look.ink, true));
+            r.text = text("", 20, look.dim, false);
+            r.text.setSingleLine(false);
+            r.text.setEllipsize(null);
+            r.text.setLineSpacing(0, 1.12f);
+            words.addView(r.text);
+            l.addView(words, size(0, -2, 1));
+            gap(l, 18);
+            r.fix = pill("", look.accent, look.onAccent, v -> { if (r.now != null && r.now.fix != null) r.now.fix.run(); });
+            l.addView(r.fix, size(-2, 60, 0));
+            if (i > 0) {
+                View line = new View(this);
+                line.setBackgroundColor(look.soft);
+                list.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, px(1))));
+            }
+            list.addView(l, size(-1, -2, 0));
+            if (!come) continue;
+            l.setAlpha(0);
+            l.setTranslationX(px(40));
+            l.animate().alpha(1).translationX(0).setStartDelay(70 * i).setDuration(420).setInterpolator(new android.view.animation.DecelerateInterpolator(2)).start();
+        }
+        LinearLayout side = box(true);
+        LinearLayout card = box(true);
+        card.setPadding(px(28), px(6), px(28), px(6));
+        backdrop.applyGlass(card, 30, 0);
+        card.addView(scroll(list), size(-1, 0, 1));
+        side.addView(card, size(-1, 0, 1));
+        gap(side, 14);
+        TextView tell = text(Lang.t("ยังไม่หาย ถ่ายรูปหน้านี้ส่งมาได้ ไม่มีข้อมูลส่วนตัว", "Still stuck? Send a photo of this page. It shows nothing private"), 19, look.ink, false);
+        side.addView(tell, size(-1, -2, 0));
+        gap(side, 4);
+        side.addView(text(unitLine(), 18, look.dim, false), size(-1, -2, 0));
+        body.addView(side, tall ? size(-1, 0, 1.45f) : size(0, -1, 1));
+        sheet.addView(body, size(-1, 0, 1));
     }
 
     private void installUpdate() {
@@ -2394,6 +2612,7 @@ public class MainActivity extends Activity {
                 c = list;
                 row(c, Lang.t("เวอร์ชัน", "Version"), Update.current(this) + (update == null ? "" : Lang.t(" มีเวอร์ชันใหม่ ", ", new: ") + update.version), pill(update == null ? Lang.t("ตรวจอัปเดต", "Check for updates") : Lang.t("อัปเดต", "Update"), update == null ? look.soft : look.accent, update == null ? look.ink : look.onAccent, v -> checkUpdate(true)), -2, 64);
                 row(c, Lang.t("ตัวช่วยตั้งค่า", "Setup guide"), Lang.t("หน้าหลัก แผนที่ เพลง และสิทธิ์ต่าง ๆ", "Home screen, map, music and permissions"), pill(Lang.t("เปิด", "Open"), look.soft, look.ink, v -> openGuide("end")), -2, 64);
+                row(c, Lang.t("ตรวจเครื่อง", "System check"), Lang.t("GPS ไม่ขึ้น แผนที่หาย เพลงไม่ทำงาน เริ่มที่นี่", "No GPS, no map or no music? Start here"), pill(Lang.t("ตรวจ", "Check"), look.soft, look.ink, v -> openDiag()), -2, 64);
                 row(c, Lang.t("ตำแหน่ง", "Location"), drive.allowed() ? Lang.t("เปิดสิทธิ์แล้ว", "Allowed") : Lang.t("ใช้กับความเร็วและอากาศ", "Used for speed and weather"), pill(drive.allowed() ? Lang.t("ดูสิทธิ์", "View") : Lang.t("เปิดสิทธิ์", "Allow"), look.soft, look.ink, v -> {
                     if (drive.allowed()) open(appDetails()); else askLocation();
                 }), -2, 64);
