@@ -173,6 +173,16 @@ Without that page:
 - It can point the opposite way for a moment while you reverse.
 - To turn it on or off: Settings > Look > Compass (ตั้งค่า > หน้าตา > เข็มทิศ).
 
+### How do I use an OBD2 adapter? (กล่อง OBD2)
+
+This is a trial: it has been tested with a simulated adapter, not in a real car yet.
+
+1. Plug a Bluetooth ELM327 adapter into the car's OBD2 socket and start the engine.
+2. In Settings > Driving and care > OBD2 adapter (ตั้งค่า > ขับขี่และดูแลรถ > กล่อง OBD2), choose the adapter.
+3. CarOps looks for the car by itself. If it does not find it, choose the make, model and year on the same page.
+
+What shows depends on the car. Coolant, engine speed and battery voltage work on most; gearbox temperature and odometer on a few. CarOps only reads, and never clears fault codes.
+
 ### The speed differs from the dashboard
 
 Normal. CarOps measures with GPS, and dashboards usually show a little more than the real speed. Go by the dashboard.

@@ -1,13 +1,13 @@
 ## ไทย
-- เพิ่มหน้าช่วยเปิดสิทธิ์ควบคุมเพลง สำหรับ Android 13 ขึ้นไปที่ลงจากไฟล์ APK แล้วสวิตช์เป็นสีเทา แตะการ์ดเพลงเพื่อเริ่ม
-- เพิ่มหน้าช่วยเปิดโหมดหน้าต่าง สำหรับแผนที่ในการ์ดและแบ่งจอ ขึ้นเองเมื่อกดแบ่งจอแล้วเครื่องยังไม่ได้เปิด
-- แต่ละขั้นมีปุ่มไปหน้าตั้งค่าที่ต้องใช้ กด Home แล้วกลับมาทำขั้นต่อไปได้
-
-จอที่ใช้เพลงและแผนที่ได้อยู่แล้วไม่มีอะไรเปลี่ยน
+- ใหม่: ตัวช่วยตั้งค่าตอนเปิดครั้งแรก ถามทีละข้อ แล้วพาไปเปิดหน้าหลัก ตำแหน่ง แผนที่ เพลง และสิทธิ์ ข้ามได้ เปิดเองได้ที่ ตั้งค่า > ระบบ
+- ใหม่: ตรวจเครื่อง อยู่ที่ ตั้งค่า > ระบบ ดูดาวเทียม GPS สด บอกสาเหตุเมื่อ GPS แผนที่ หรือเพลงไม่ขึ้น และมีปุ่มแก้
+- แก้แผนที่หายเวลาแตะจอหลังอัปเดต
+- หน้าตั้งค่า แอป และดูแลรถ อ่านง่ายขึ้นเมื่อปรับกระจกใส
+- ทดลอง: อ่านค่าจากตัวรับ OBD2 (ELM327 Bluetooth) เช่น น้ำหล่อเย็น รอบเครื่อง และแบตเตอรี่ ยังไม่เคยลองกับรถจริง ค่าที่ได้ต่างกันตามรุ่นรถ
 
 ## English
-- New: help with turning on music control, for Android 13 and newer when CarOps came from an APK file and the switch is grey. Tap the music card to start
-- New: help with turning on window mode, for the map in its card and split screen. It shows when you tap Split screen and the unit has it off
-- Each step has a button to the right settings page. Press Home to come back for the next step
-
-Nothing changes if music and the map already work on your unit
+- New: a setup guide on the first start. It asks one question at a time and opens the right page for the home screen, location, map, music and permissions. You can skip it, or open it in Settings > System
+- New: System check in Settings > System. See the GPS satellites live, and why GPS, map or music does not work, with buttons to fix it
+- Fixed: after an update the map vanished when you touched the screen
+- Settings, apps and car care are easier to read with clear glass
+- Trial: values from an OBD2 adapter (ELM327 Bluetooth), such as coolant, engine speed and battery. Not tried in a real car yet, and what shows depends on the car

@@ -42,7 +42,7 @@ Give the map most of the screen, put a big clock over a live sky, or keep it min
 
 ![The first-start question about the steering wheel, then the home screen for each side](docs/side.gif)
 
-CarOps asks which side your steering wheel is on when you first open it, and keeps the controls within reach. Change it later in Settings > Look.
+On the first start CarOps asks one question at a time: which side your steering wheel is on, your map and music apps, and the permissions it needs, with a button to the right settings page. Skip any of it, and open it again in Settings > System.
 
 ## Two apps side by side
 
@@ -70,6 +70,8 @@ Slide from clear to nearly solid. Clear looks best at night, solid is easier to 
 Speed comes from GPS, so there is nothing to wire up. The number turns red above the limit you set, and the light behind the screen follows your speed.
 
 <img src="docs/car-data.gif" width="400" alt="Tapping the speedometer to switch between trip A, trip B and the odometer">
+
+**Trial: an OBD2 adapter.** With a Bluetooth ELM327 adapter, CarOps can show coolant, engine speed, battery voltage and, on some cars, gearbox temperature and odometer. It only reads. It has been tested with a simulated adapter, not in a real car yet.
 
 **Car data, on some Honda cars.** If the unit has the `com.spd.carinfo` service and a Raise CAN box for Honda, average fuel use and trip distance appear under the speed. Tap the dial to switch between trip A, trip B and the odometer. CarOps only reads this data and never sends anything to the car. The box does not send the total odometer, trip B or temperatures, so CarOps counts the first two itself. New, and not yet checked on a long drive.
 
