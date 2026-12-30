@@ -75,7 +75,7 @@ import java.util.function.IntConsumer;
 
 public class MainActivity extends Activity {
     private static final long SKIP_MS = 24 * 3_600_000L;
-    private static final int PICK_PHOTO = 1, ASK_LOCATION = 2, ASK_BLUETOOTH = 3, SLOTS = 6;
+    private static final int PICK_PHOTO = 1, ASK_LOCATION = 2, ASK_BLUETOOTH = 3, ASK_HOME = 4, SLOTS = 6;
     private static final int MAP_SLOT = SLOTS, MUSIC_SLOT = SLOTS + 1; // Chosen on the same page as the app bar.
     private static final int MIN_SHARE = 30; // Percent. Narrower than this, map apps hide their buttons.
     private static final int DRIVE_MS = 45_000;
@@ -150,7 +150,15 @@ public class MainActivity extends Activity {
     private int playInk = 0xFF07243C;
     private GaugeView gauge;
     private CompassView compass;
-    private boolean askSide; // First start: which side is the steering wheel on?
+    // The questions of the first start. The page lies over all others while guide names its step.
+    private String guide;
+    private final List<String> guideSteps = new ArrayList<>();
+    private boolean guideReview, guideAll, guideMoves, homeAsked, placeShut, roughAsked; // guideReview: opened from Settings or from the list at the end.
+    private int guideOff; // How many are still off, in the list at the end.
+    private int guideIn; // The next build moves the page in: 1 from the right, -1 from the left.
+    private long guideBorn, guideDoneAt;
+    private View guideBody;
+    private final Runnable guideOn = this::nextGuide;
     private LinearLayout strip;
     private Care.Item picked; // Chosen by tapping the strip; null shows the one due soonest.
     private long pickedAt;
@@ -288,8 +296,10 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(installs, done, RECEIVER_NOT_EXPORTED); else registerReceiver(installs, done);
         power = Parked.listen(this, this::onPower);
         loadApps();
-        askSide = !prefs.contains("side") && freshInstall();
-        if (!askSide && !drive.allowed() && state == null) askLocation();
+        String setup = prefs.getString("setup", null);
+        if (setup != null && !setup.equals("done")) resumeGuide(setup);
+        else if (setup == null && !prefs.contains("side") && freshInstall()) startGuide();
+        if (guide == null && !drive.allowed() && state == null) askLocation();
     }
 
     @Override protected void onStart() {
@@ -306,6 +316,7 @@ public class MainActivity extends Activity {
         connectMedia();
         handler.post(progress);
         if (page == HELP) helpBack();
+        if (guide != null) checkGuide();
         if (look != null && (isDark() != wasDark || mustUpdate() != updateShown || lowMemory() && live == null && moving(background()))) build();
         checkUpdate(false);
         showAll();
@@ -395,6 +406,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         handler.removeCallbacks(driving);
+        handler.removeCallbacks(guideOn);
         unregisterReceiver(packages);
         unregisterReceiver(installs);
         unregisterReceiver(power);
@@ -424,12 +436,16 @@ public class MainActivity extends Activity {
         mapShown = false; // Home now lies on top of the map window.
         leftAt = 0;
         if (page == HELP && helpAway) return; // Back from Android's settings, to the next step.
+        if (guide != null && (helpAway || !prefs.getString("setup", "done").equals("done"))) { checkGuide(); return; }
+        guide = null;
+        guideReview = false;
         go(HOME);
         dockMapSoon();
     }
 
     @Override public void onBackPressed() {
         if (openUpdate) { openUpdate = false; build(); }
+        else if (guide != null) backGuide();
         else if (page == SPLIT && picking >= 0 && splitApp(0) != null && splitApp(1) != null) pickFor(-1);
         else if (page == SETTINGS && section.equals("paint")) { section = "road"; build(); }
         else if (page == OBD) go(SETTINGS);
@@ -439,7 +455,13 @@ public class MainActivity extends Activity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) {
-        if (code == ASK_LOCATION) { drive.start(); build(); }
+        if (code == ASK_LOCATION) {
+            drive.start();
+            boolean more = roughly() && !roughAsked; // After the approximate place Android asks once more, for the precise one.
+            roughAsked = roughly();
+            placeShut = !more && !drive.allowed() && r.length > 0 && !shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION);
+            if (guide != null) checkGuide(); else build();
+        }
         if (code == ASK_BLUETOOTH) { if (obd.missing().length == 0) obd.search(); else build(); }
     }
 
@@ -488,13 +510,13 @@ public class MainActivity extends Activity {
         int w = root.getWidth(), h = root.getHeight();
         if (w == 0 || h == 0 || isDestroyed()) return;
         int keep = scroller == null ? 0 : scroller.getScrollY();
-        String key = page + section;
+        String key = guide != null ? guide : page + section;
         wasDark = isDark();
         updateShown = mustUpdate();
         boolean home = homeShown();
         String bg = background();
         boolean moving = LiveView.SCENES.contains(bg);
-        look = new Look(home ? Look.unit(w, h) : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), home, prefs.getInt("glass", 4));
+        look = new Look(home ? Look.unit(w, h) : guide != null && !updateShown && Look.tall(w, h) ? w / 880f : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), home, prefs.getInt("glass", 4));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(look.dark ? 0xFF17191C : 0xFFFBFCFD)); // Shows behind the top bar.
         // Dark icons on a light screen.
         if (Build.VERSION.SDK_INT >= 30) getWindow().getInsetsController().setSystemBarsAppearance(look.dark ? 0 : 8 | 16, 8 | 16);
@@ -514,6 +536,7 @@ public class MainActivity extends Activity {
         wells[0] = wells[1] = null;
         splitSpeed = null;
         scroller = null;
+        guideBody = null;
 
         useLive(moving, bg, home);
         backdrop = new Backdrop(this, look, bg, photo, moving && home, !moving ? null : bg.equals(shotScene) ? shot : thumb(bg));
@@ -521,9 +544,9 @@ public class MainActivity extends Activity {
         if (updateShown) {
             coverMap();
             root.addView(updatePage(), new FrameLayout.LayoutParams(-1, -1));
-        } else if (askSide) {
+        } else if (guide != null) {
             coverMap();
-            root.addView(sidePage(), new FrameLayout.LayoutParams(-1, -1));
+            root.addView(guidePage(), new FrameLayout.LayoutParams(-1, -1));
         } else if (page == HOME) {
             Theme theme = Theme.of(prefs.getString("theme", "now"));
             root.addView(theme.id.equals("now") && !Look.tall(w, h) ? home() : home(theme), new FrameLayout.LayoutParams(-1, -1));
@@ -617,7 +640,7 @@ public class MainActivity extends Activity {
     /** An upright screen: see Look.tall(). */
     private boolean upright() { return Look.tall(root.getWidth(), root.getHeight()); }
 
-    private boolean homeShown() { return page == HOME && !updateShown && !askSide; }
+    private boolean homeShown() { return page == HOME && !updateShown && guide == null; }
 
     /** False after an update: those drivers already know their screen. */
     private boolean freshInstall() {
@@ -627,21 +650,314 @@ public class MainActivity extends Activity {
         } catch (android.content.pm.PackageManager.NameNotFoundException e) { return false; }
     }
 
-    private View sidePage() {
+    // ---- First start ----
+
+    /** One question a page. Asks only for what this unit does not have yet. */
+    private void startGuide() {
+        guideSteps.clear();
+        guideSteps.add("side");
+        if (!guideDone("home")) guideSteps.add("home");
+        if (!guideDone("place")) guideSteps.add("place");
+        guideSteps.add("map");
+        if (!guideDone("window")) guideSteps.add("window");
+        guideSteps.add("music");
+        if (!guideDone("access")) guideSteps.add("access");
+        guideSteps.add("end");
+        guide = "hello";
+        prefs.edit().putString("setup", guide).putString("setupSteps", TextUtils.join(",", guideSteps)).apply();
+        guideBorn = SystemClock.uptimeMillis();
+        guideIn = 1;
+    }
+
+    /** Goes on after a restart of the unit, which window mode needs, or after the app was closed. */
+    private void resumeGuide(String at) {
+        guideSteps.clear();
+        Collections.addAll(guideSteps, prefs.getString("setupSteps", "end").split(","));
+        guide = guideSteps.contains(at) ? at : "hello";
+        guideBorn = SystemClock.uptimeMillis();
+        // Chosen as the home screen, Android opens a second one of us as that, at the same step. The first is of no use any more.
+        if (getIntent().hasCategory(Intent.CATEGORY_HOME)) for (android.app.ActivityManager.AppTask task : getSystemService(android.app.ActivityManager.class).getAppTasks()) {
+            android.app.ActivityManager.RecentTaskInfo info = task.getTaskInfo();
+            if (info != null && info.id != getTaskId() && info.baseIntent.getComponent() != null && info.baseIntent.getComponent().getClassName().equals(MainActivity.class.getName())) task.finishAndRemoveTask();
+        }
+    }
+
+    /** From Settings, or from the list at the end: each step comes back to the list. */
+    private void openGuide(String at) {
+        guideReview = true;
+        showGuide(at, 1);
+    }
+
+    private void showGuide(String to, int way) {
+        guide = to;
+        guideAll = homeAsked = false;
+        guideBorn = SystemClock.uptimeMillis();
+        guideDoneAt = guideDone(to) ? 1 : 0; // Long ago, so the tick does not draw itself again.
+        guideIn = way;
+        if (!guideReview) prefs.edit().putString("setup", to).apply();
+        build();
+    }
+
+    /** The old question leaves, then the new one comes in. */
+    private void turnGuide(String to, int way) {
+        handler.removeCallbacks(guideOn);
+        if (guideMoves || guide == null) return;
+        if (guideBody == null || still()) { showGuide(to, way); return; }
+        guideMoves = true;
+        guideBody.animate().alpha(0).translationX(-way * px(40)).setDuration(150).start();
+        handler.postDelayed(() -> { guideMoves = false; if (guide != null) showGuide(to, way); }, 160); // Not at the end of the animation: a rebuild would lose that.
+    }
+
+    private void nextGuide() {
+        if (guide == null) return;
+        if (guide.equals("end")) endGuide(false);
+        else turnGuide(guideReview ? "end" : guideSteps.get(guideSteps.indexOf(guide) + 1), 1); // Hello is not in the list: -1.
+    }
+
+    private void backGuide() {
+        int n = guideSteps.indexOf(guide);
+        if (guideReview) { if (guide.equals("end")) endGuide(false); else turnGuide("end", -1); }
+        else if (!guide.equals("hello")) turnGuide(n <= 0 ? "hello" : guideSteps.get(n - 1), -1);
+    }
+
+    private void endGuide(boolean skipped) {
+        handler.removeCallbacks(guideOn);
+        boolean first = !guideReview;
+        guide = null;
+        guideReview = guideMoves = false;
+        prefs.edit().putString("setup", "done").remove("setupSteps").commit(); // Before we close ourselves.
+        if (skipped) say(Lang.t("เปิดอีกครั้งได้ที่ ตั้งค่า > ระบบ > ตัวช่วยตั้งค่า", "Open it again in Settings > System > Setup guide"));
+        if (isHome() && !getIntent().hasCategory(Intent.CATEGORY_HOME)) { asHome(); return; }
+        if (first) enter = true;
+        build();
+    }
+
+    /** Started from its icon we are an ordinary app, and Android puts the map window behind those at every touch. As the home screen it stays in front. */
+    private void asHome() {
+        Context app = getApplicationContext();
+        finishAndRemoveTask();
+        Updated.goHome(app);
+    }
+
+    /** Back from Android's settings or its question: did it work? Then show the tick and go on. */
+    private void checkGuide() {
+        if (guide == null) return;
+        if (guideDoneAt == 0 && guideDone(guide)) {
+            guideDoneAt = SystemClock.uptimeMillis();
+            handler.removeCallbacks(guideOn);
+            if (!guide.equals("window")) handler.postDelayed(guideOn, 1500); // Window mode needs a restart, so let the driver read that.
+        }
+        build();
+    }
+
+    private boolean guideDone(String step) {
+        switch (step) {
+            case "home": return isHome();
+            case "place": return drive.allowed() && locationOn();
+            case "window": return windowsOn() || !mapInCard();
+            case "access": return listening;
+            default: return false;
+        }
+    }
+
+    private boolean isHome() {
+        ResolveInfo now = getPackageManager().resolveActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
+        return now != null && getPackageName().equals(now.activityInfo.packageName);
+    }
+
+    /** Android 12 and newer let the driver give only the approximate place. */
+    private boolean roughly() { return !drive.allowed() && checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED; }
+
+    private boolean locationOn() { return getSystemService(android.location.LocationManager.class).isLocationEnabled(); }
+
+    /** See onCreate(): on some units the map card starts with a button. */
+    private boolean mapInCard() { return Build.VERSION.SDK_INT >= 29 && prefs.getBoolean("embed", true); }
+
+    private boolean still() { return prefs.getString("motion", "full").equals("off") || !android.animation.ValueAnimator.areAnimatorsEnabled(); }
+
+    private void askHome() {
+        if (Build.VERSION.SDK_INT >= 29 && !homeAsked) {
+            android.app.role.RoleManager roles = getSystemService(android.app.role.RoleManager.class);
+            if (roles != null && roles.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)) {
+                try { startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME), ASK_HOME); return; } catch (RuntimeException e) { Log.w("CarOps", "role", e); }
+            }
+        }
+        homeAsked = true;
+        open(new Intent(Settings.ACTION_HOME_SETTINGS));
+        build();
+    }
+
+    private void askPlace() {
+        if (drive.allowed()) open(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS));
+        else if (placeShut) open(appDetails()); // Android does not ask any more.
+        else askLocation();
+    }
+
+    private String guideTitle() {
+        switch (guide) {
+            case "hello": return Lang.t("มาตั้งค่า CarOps กัน", "Let's set up CarOps");
+            case "side": return Lang.t("พวงมาลัยรถคุณอยู่ฝั่งไหน", "Which side is your steering wheel on?");
+            case "home": return guideDoneAt != 0 ? Lang.t("CarOps เป็นหน้าหลักแล้ว", "CarOps is your home screen") : Lang.t("ให้ CarOps เป็นหน้าหลักไหม", "Make CarOps your home screen?");
+            case "place": return guideDoneAt != 0 ? Lang.t("เปิดตำแหน่งแล้ว", "Location is on") : Lang.t("เปิดตำแหน่งไหม", "Turn on location?");
+            case "map": return Lang.t("ใช้แผนที่ตัวไหน", "Which map do you use?");
+            case "window": return Lang.t("แสดงแผนที่บนหน้าหลักไหม", "Show the map on the home screen?");
+            case "music": return Lang.t("ฟังเพลงจากแอปไหน", "Which app plays your music?");
+            case "access": return guideDoneAt != 0 ? Lang.t("คุมเพลงได้แล้ว", "Music control is on") : Lang.t("ให้ CarOps คุมเพลงไหม", "Let CarOps control your music?");
+            default: return Lang.t("พร้อมใช้งานแล้ว", "Ready to go");
+        }
+    }
+
+    private String guideText() {
+        switch (guide) {
+            case "hello": return Lang.t("ตอบทีละข้อ แล้วกดปุ่มเดียวเพื่อไปเปิดสิ่งที่ต้องใช้ ข้ามข้อไหนก็ได้", "One question at a time, with a button to the right settings page. You can skip any of them");
+            case "side": return Lang.t("ปุ่มที่ใช้บ่อยจะอยู่ใกล้คนขับ", "The main buttons go near the driver");
+            case "home": return guideDoneAt != 0 ? Lang.t("CarOps จะเปิดเองทุกครั้งที่สตาร์ทรถ", "CarOps opens by itself each time the car starts")
+                    : homeAsked || Build.VERSION.SDK_INT < 29 ? Lang.t("ในหน้าถัดไปแตะ \"แอปหน้าแรก\" แล้วเลือก CarOps ถ้าไม่มีให้เลือก กดปุ่ม Home ของจอ เลือก CarOps แล้วกด \"ตลอด\"", "On the next page tap \"Home app\" and choose CarOps. If it is not there, press the unit's Home button, choose CarOps, then \"Always\"")
+                    : Lang.t("เปิดเองทุกครั้งที่สตาร์ทรถ และแผนที่ไม่หายเวลาแตะจอ สลับกลับหน้าเดิมได้ตลอด", "It opens each time the car starts, and the map stays when you touch the screen. You can switch back at any time");
+            case "place": return guideDoneAt != 0 ? Lang.t("แสดงความเร็ว เข็มทิศ และอากาศได้แล้ว", "Speed, compass and weather are on")
+                    : drive.allowed() ? Lang.t("CarOps ได้สิทธิ์แล้ว แต่จอปิดตำแหน่งอยู่ กดแล้วเปิดสวิตช์ในหน้าถัดไป", "CarOps is allowed, but location is off on this unit. Turn on the switch on the next page")
+                    : roughly() && placeShut ? Lang.t("ตอนนี้ให้แค่ตำแหน่งคร่าว ๆ ความเร็วจะไม่ขึ้น กดแล้วเลือก สิทธิ์ > ตำแหน่ง แล้วเปิด \"ใช้ตำแหน่งที่แน่นอน\"", "Only the approximate location is allowed, which gives no speed. Tap the button, then Permissions > Location, and turn on \"Use precise location\"")
+                    : roughly() ? Lang.t("ตอนนี้ให้แค่ตำแหน่งคร่าว ๆ ความเร็วจะไม่ขึ้น กดแล้วเลือกตำแหน่งที่แน่นอน", "Only the approximate location is allowed, which gives no speed. Tap the button and choose the precise one")
+                    : placeShut ? Lang.t("จอไม่ถามซ้ำแล้ว กดเปิดหน้าของ CarOps เลือก สิทธิ์ > ตำแหน่ง > อนุญาต", "The unit does not ask again. On the page of CarOps choose Permissions > Location > Allow")
+                    : Lang.t("ใช้แสดงความเร็ว เข็มทิศ อากาศ และค่าฝุ่นตรงที่รถอยู่", "For the speed, compass, weather and dust where your car is");
+            case "map": return Lang.t("แอปนี้จะอยู่ในการ์ดแผนที่บนหน้าหลัก", "It goes in the map card on the home screen");
+            case "window": return guideDoneAt != 0 && !windowsAllowed() ? Lang.t("เปิดแล้ว แผนที่จะขึ้นหลังรีสตาร์ทจอ ตั้งค่าข้ออื่นต่อก่อนได้", "Turned on. The map shows after you restart the unit. You can finish the other steps first")
+                    : Lang.t("ต้องเปิดโหมดหน้าต่างของจอก่อน ทำครั้งเดียว ใช้แบ่งจอได้ด้วย", "The unit needs window mode for this. You do it once, and split screen works too");
+            case "music": return Lang.t("ปุ่มเพลงบนหน้าหลักจะคุมแอปนี้ เลือกอัตโนมัติถ้าใช้หลายแอป", "The music buttons control this app. Choose Auto if you use several");
+            case "access": return guideDoneAt != 0 ? Lang.t("เห็นชื่อเพลงและเปลี่ยนเพลงจากหน้าหลักได้แล้ว", "You can see and change songs on the home screen")
+                    : Build.VERSION.SDK_INT >= 33 ? Lang.t("เพื่อเห็นชื่อเพลงและเปลี่ยนเพลงจากหน้าหลัก CarOps ไม่อ่านข้อความแจ้งเตือน", "To see and change songs on the home screen. CarOps never reads your notifications")
+                    : Lang.t("เปิดสวิตช์ CarOps ในหน้าถัดไป แล้วกดย้อนกลับ จอเรียกสิทธิ์นี้ว่าการเข้าถึงการแจ้งเตือน แต่ CarOps ใช้ดูและเปลี่ยนเพลงเท่านั้น", "Turn on CarOps on the next page, then go back. Android calls this notification access, but CarOps only uses it to show and change songs");
+            default: return Lang.t("แตะเพื่อเปลี่ยน กลับมาหน้านี้ได้ที่ ตั้งค่า > ระบบ > ตัวช่วยตั้งค่า", "Tap to change. This page is also in Settings > System > Setup guide");
+        }
+    }
+
+    private View guidePage() {
+        boolean tall = upright(), side = guide.equals("side"), hello = guide.equals("hello"), end = guide.equals("end"), done = guideDoneAt != 0;
+        boolean asks = !done && (guide.equals("home") || guide.equals("place") || guide.equals("access") && Build.VERSION.SDK_INT < 33);
         LinearLayout sheet = box(true);
         sheet.setClickable(true);
-        sheet.setGravity(Gravity.CENTER);
+        sheet.setPadding(px(48), px(22), px(48), px(34));
         backdrop.applyGlass(sheet, 0, look.sheet);
-        TextView title = text(Lang.t("พวงมาลัยรถคุณอยู่ฝั่งไหน", "Which side is your steering wheel on?"), 38, look.ink, true);
-        title.setGravity(Gravity.CENTER);
-        sheet.addView(title, size(1100, -2, 0));
-        gap(sheet, 10);
-        TextView about = text(Lang.t("ปุ่มที่ใช้บ่อยจะอยู่ใกล้คนขับ เปลี่ยนทีหลังได้ที่ ตั้งค่า > หน้าตา", "The main buttons go near the driver. Change it later in Settings > Look"), 22, look.dim, false);
-        about.setGravity(Gravity.CENTER);
-        sheet.addView(about, size(1100, -2, 0));
-        gap(sheet, 34);
+
+        LinearLayout top = box(false);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        int n = guideSteps.indexOf(guide), all = guideSteps.size();
+        if (!guideReview) for (int i = 0; i < all; i++) {
+            Bar b = new Bar(look.soft, look.accent);
+            b.set(i < n || i == n && guideIn <= 0 ? 1 : 0);
+            if (i == n && guideIn > 0) {
+                if (still()) b.set(1);
+                else {
+                    android.animation.ValueAnimator fill = android.animation.ValueAnimator.ofFloat(0, 1).setDuration(520);
+                    fill.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+                    fill.addUpdateListener(v -> b.set((float) v.getAnimatedValue()));
+                    fill.start();
+                }
+            }
+            if (i > 0) gap(top, 8);
+            top.addView(b, size(0, 6, 1));
+        } else top.addView(new Space(this), size(0, 1, 1));
+        TextView leave = text(guideReview ? Lang.t("ปิด", "Close") : Lang.t("ข้ามทั้งหมด", "Skip all"), 21, look.dim, false);
+        leave.setGravity(Gravity.CENTER);
+        leave.setPadding(px(22), 0, px(22), 0);
+        press(leave, 0, 24, v -> { if (guideReview) backGuide(); else endGuide(true); });
+        if (guideReview ? asks : !hello && !end) { gap(top, 14); top.addView(leave, size(-2, 60, 0)); }
+        sheet.addView(top, size(-1, 60, 0));
+        gap(sheet, 14);
+
+        LinearLayout body = box(tall);
+        guideBody = body;
+        LinearLayout side2 = box(true);
+        List<View> comes = new ArrayList<>(); // In the order in which they come in.
+        TextView title = text(guideTitle(), side || tall ? 40 : 42, look.ink, true);
+        TextView about = text(guideText(), 23, look.dim, false);
+        for (TextView t : new TextView[]{title, about}) {
+            t.setSingleLine(false);
+            t.setEllipsize(null);
+            t.setLineSpacing(0, 1.14f);
+            if (side) t.setGravity(Gravity.CENTER);
+            comes.add(t);
+        }
+        if (!side) {
+            FrameLayout frame = new FrameLayout(this);
+            frame.setBackground(round(look.dark ? 0x1AFFFFFF : 0xFFE6EFF6, 40)); // The usual grey looks dirty under blue light.
+            frame.setClipToOutline(true);
+            frame.addView(new GuideArt(this, look, guide, still(), guideBorn, guideDoneAt), new FrameLayout.LayoutParams(-1, -1));
+            comes.add(0, frame);
+            body.addView(frame, tall ? size(-1, 0, 1) : size(440, -1, 0));
+            gap(body, tall ? 40 : 56);
+        }
+        boolean list = guide.equals("map") || guide.equals("music") || guide.equals("window") || end || guide.equals("access") && !done && Build.VERSION.SDK_INT >= 33;
+        side2.setGravity(list || side ? Gravity.TOP : Gravity.CENTER_VERTICAL);
+        if (side) side2.setGravity(Gravity.CENTER);
+        side2.addView(title, size(-1, -2, 0));
+        gap(side2, 12);
+        side2.addView(about, size(-1, -2, 0));
+        if (side) {
+            gap(side2, 34);
+            View both = sideCards(tall);
+            comes.add(both);
+            side2.addView(both, size(-2, -2, 0));
+        } else if (list) {
+            gap(side2, 18);
+            LinearLayout rows = box(true);
+            if (end) endRows(rows);
+            else if (guide.equals("window")) windowSteps(rows);
+            else if (guide.equals("access")) accessSteps(rows);
+            else appChoice(rows, guide.equals("map"));
+            View s = scroll(rows);
+            comes.add(s);
+            side2.addView(s, size(-1, 0, 1));
+        }
+        body.addView(side2, tall && !side ? size(-1, 0, list ? 1.5f : .7f) : size(tall ? -1 : 0, tall ? 0 : -1, 1));
+        sheet.addView(body, size(-1, 0, 1));
+        gap(sheet, 22);
+
+        LinearLayout bar = box(false);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        if (!hello && !guideReview) bar.addView(guideButton(Lang.t("ย้อนกลับ", "Back"), false, v -> backGuide()), size(-2, 76, 0));
+        bar.addView(new Space(this), size(0, 1, 1));
+        boolean open = !done && (guide.equals("window") || guide.equals("access")) || asks, main = !side && (asks || !open || guideReview);
+        if (hello || side || open && !guideReview) {
+            bar.addView(guideButton(hello ? Lang.t("ข้าม ตั้งเอง", "Skip, I know how") : Lang.t("ข้ามข้อนี้", "Skip this"), false, v -> { if (hello) endGuide(true); else nextGuide(); }), size(-2, 76, 0));
+            if (main) gap(bar, 14);
+        }
+        if (main) {
+            View go = guideButton(hello ? Lang.t("เริ่มเลย", "Start") : end ? guideReview ? Lang.t("เสร็จแล้ว", "Done") : Lang.t("เริ่มใช้งาน", "Start using CarOps")
+                    : !asks ? guideReview ? Lang.t("เสร็จแล้ว", "Done") : Lang.t("ถัดไป", "Next")
+                    : guide.equals("home") ? Lang.t("ตั้งเป็นหน้าหลัก", "Set as home screen") : guide.equals("place") ? drive.allowed() ? Lang.t("เปิดตำแหน่ง", "Turn on location") : Lang.t("อนุญาตตำแหน่ง", "Allow location") : Lang.t("เปิดสิทธิ์", "Allow"), true, v -> {
+                if (!asks) nextGuide();
+                else if (guide.equals("home")) askHome();
+                else if (guide.equals("place")) askPlace();
+                else helpAway = open(accessPage());
+            });
+            bar.addView(go, size(-2, 76, 0));
+        }
+        sheet.addView(bar, size(-1, 76, 0));
+
+        int way = guideIn;
+        guideIn = 0;
+        if (way != 0 && !still()) for (int i = 0; i < comes.size(); i++) {
+            View v = comes.get(i);
+            v.setAlpha(0);
+            v.setTranslationX(way * px(54));
+            v.animate().alpha(1).translationX(0).setStartDelay(55 * i).setDuration(460).setInterpolator(new android.view.animation.DecelerateInterpolator(2)).start();
+        }
+        return sheet;
+    }
+
+    private View guideButton(String name, boolean main, View.OnClickListener l) {
+        TextView t = text(name, 24, main ? look.onAccent : look.ink, main);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(px(main ? 44 : 30), 0, px(main ? 44 : 30), 0);
+        press(t, main ? look.accent : look.soft, 38, l);
+        return t;
+    }
+
+    private View sideCards(boolean tall) {
         LinearLayout both = box(false);
         for (String side : new String[]{"left", "right"}) {
+            boolean on = side.equals(prefs.getString("side", ""));
             LinearLayout card = box(true);
             card.setGravity(Gravity.CENTER);
             card.setPadding(px(10), px(10), px(10), px(20));
@@ -655,22 +971,82 @@ public class MainActivity extends Activity {
             card.addView(car, size(-1, 0, 1));
             gap(card, 16);
             String name = side.equals("left") ? Lang.t("พวงมาลัยซ้าย", "Left") : Lang.t("พวงมาลัยขวา", "Right");
-            TextView t = text(name, 28, look.ink, true);
+            TextView t = text(name, 27, look.ink, true);
             t.setGravity(Gravity.CENTER);
             card.addView(t, size(-1, -2, 0));
             card.setContentDescription(name);
-            press(card, look.soft, 30, v -> {
-                askSide = false;
-                prefs.edit().putString("side", side).apply();
-                enter = true;
-                build();
-                if (!drive.allowed()) askLocation();
-            });
+            card.setSelected(on);
+            press(card, look.soft, 30, v -> { prefs.edit().putString("side", side).apply(); nextGuide(); });
+            if (on) card.setForeground(frame(30));
             if (both.getChildCount() > 0) gap(both, 28);
-            both.addView(card, size(540, 334, 0));
+            both.addView(card, size(tall ? 378 : 500, 300, 0));
         }
-        sheet.addView(both, size(-2, -2, 0));
-        return sheet;
+        return both;
+    }
+
+    private Drawable frame(float radius) {
+        GradientDrawable g = round(0, radius);
+        g.setStroke(px(4), look.accent);
+        return g;
+    }
+
+    /** Only apps that look right, with a way to all the others. */
+    private void appChoice(LinearLayout rows, boolean map) {
+        int line = map ? R.drawable.ic_map : R.drawable.ic_music;
+        List<App> fit = new ArrayList<>(), rest = new ArrayList<>();
+        for (App a : apps) (a.line == line ? fit : rest).add(a);
+        if (map && !apps.isEmpty() && mapApp() == null && !fit.isEmpty()) prefs.edit().putString("nav", fit.get(0).component.getPackageName()).apply(); // Google Maps is not here.
+        App chosen = map ? mapApp() : find(musicId());
+        if (chosen != null && !fit.contains(chosen)) { fit.add(0, chosen); rest.remove(chosen); }
+        if (map && !apps.isEmpty() && fit.isEmpty()) words(rows, Lang.t("ไม่เจอแอปแผนที่ในจอ ติดตั้ง Google Maps จาก Play Store แล้วกลับมาหน้านี้ได้", "No map app found. Install Google Maps from the Play Store, then come back here"));
+        if (guideAll) fit.addAll(rest);
+        GridLayout g = new GridLayout(this);
+        g.setColumnCount(4);
+        if (!map) g.addView(choice(cell(symbol(R.drawable.ic_music, look.ink), true, Lang.t("อัตโนมัติ", "Auto"), 60, 19, look.ink), chosen == null, v -> set("music", AUTO)), gridCell(142));
+        for (App a : fit) g.addView(choice(cell(a.icon, false, a.label, 60, 19, look.ink), a == chosen, v -> { if (map) set("nav", a.component.getPackageName()); else set("music", a.component.flattenToString()); }), gridCell(142));
+        if (!guideAll && !rest.isEmpty()) g.addView(choice(cell(symbol(R.drawable.ic_apps, look.ink), true, Lang.t("แอปอื่น", "Other apps"), 60, 19, look.ink), false, v -> { guideAll = true; build(); }), gridCell(142));
+        while (g.getChildCount() < 4) g.addView(new Space(this), gridCell(142)); // Or a few would spread over the whole row.
+        rows.addView(g, size(-1, -2, 0));
+    }
+
+    private View choice(View cell, boolean on, View.OnClickListener l) {
+        press(cell, on ? look.accent & 0xFFFFFF | 0x24000000 : 0, 28, l);
+        if (on) cell.setForeground(frame(28));
+        cell.setSelected(on);
+        return cell;
+    }
+
+    /** Everything at a glance. What is still off comes first. */
+    private void endRows(LinearLayout rows) {
+        guideOff = 0;
+        App music = find(musicId());
+        endRow(rows, R.drawable.ic_home, Lang.t("หน้าหลัก", "Home screen"), isHome() ? "CarOps" : null, Lang.t("ตั้ง", "Set"), v -> openGuide("home"));
+        endRow(rows, R.drawable.ic_arrow, Lang.t("ตำแหน่ง", "Location"), guideDone("place") ? Lang.t("เปิดแล้ว", "On") : null, Lang.t("เปิด", "Turn on"), v -> openGuide("place"));
+        endRow(rows, R.drawable.ic_map, Lang.t("แอปแผนที่", "Map app"), mapApp() == null ? null : mapName(), Lang.t("เลือก", "Choose"), v -> openGuide("map"));
+        if (mapInCard()) endRow(rows, R.drawable.ic_split, Lang.t("แผนที่บนหน้าหลัก", "Map on the home screen"), windowsAllowed() ? Lang.t("เปิดแล้ว", "On") : windowsOn() ? Lang.t("รอรีสตาร์ทจอ", "After a restart") : null, Lang.t("เปิด", "Turn on"), v -> openGuide("window"));
+        endRow(rows, R.drawable.ic_music, Lang.t("แอปเพลง", "Music app"), music == null ? Lang.t("อัตโนมัติ", "Auto") : music.label, null, v -> openGuide("music"));
+        endRow(rows, R.drawable.ic_play, Lang.t("ควบคุมเพลง", "Music control"), listening ? Lang.t("เปิดแล้ว", "On") : null, Lang.t("เปิด", "Turn on"), v -> openGuide("access"));
+        endRow(rows, R.drawable.ic_sun, Lang.t("ปรับความสว่างจอ", "Screen brightness"), canBright() ? Lang.t("เปิดแล้ว", "On") : null, Lang.t("เปิด", "Turn on"), v -> open(new Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.fromParts("package", getPackageName(), null))));
+        endRow(rows, R.drawable.ic_apps, Lang.t("ติดตั้งอัปเดต", "Install updates"), getPackageManager().canRequestPackageInstalls() ? Lang.t("เปิดแล้ว", "On") : null, Lang.t("เปิด", "Turn on"), v -> open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", getPackageName(), null))));
+    }
+
+    /** state null: still off, so a button says what to do. Else a tap on the row changes it. */
+    private void endRow(LinearLayout rows, int res, String name, String state, String todo, View.OnClickListener l) {
+        LinearLayout r = box(false);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.setPadding(px(14), 0, px(10), 0);
+        press(r, 0, 20, l);
+        r.addView(icon(res, state == null ? look.dim : look.accent), size(32, 32, 0));
+        gap(r, 20);
+        r.addView(text(name, 23, look.ink, false), size(0, -2, 1));
+        gap(r, 16);
+        TextView t = text(state == null ? todo : state, 20, state == null ? look.onAccent : look.dim, false);
+        t.setMaxWidth(px(250));
+        t.setGravity(Gravity.CENTER);
+        if (state == null) { t.setBackground(round(look.accent, 23)); t.setPadding(px(22), 0, px(22), 0); }
+        r.addView(t, size(-2, state == null ? 46 : -2, 0));
+        r.setContentDescription(name + ", " + (state == null ? todo : state));
+        rows.addView(r, state == null ? guideOff++ : -1, size(-1, 58, 0));
     }
 
     private void installUpdate() {
@@ -1678,18 +2054,28 @@ public class MainActivity extends Activity {
         LinearLayout list = box(true);
         card.addView(scroll(list), size(-1, 0, 1));
         sheet.addView(card, size(-1, 0, 1));
-        if (helpMusic) {
-            Intent access = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
-                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, MediaAccessService.class).flattenToString());
-            words(list, Lang.t("CarOps ต้องเข้าถึงการแจ้งเตือนเพื่อเห็นเพลงที่เล่นอยู่ แต่ไม่อ่านข้อความแจ้งเตือน", "CarOps needs access to notifications to see what is playing. It never reads them"));
-            step(list, 1, false, Lang.t("เปิดสวิตช์ให้ CarOps", "Turn on the switch for CarOps"), Lang.t("แตะสวิตช์แม้เป็นสีเทา ถ้าเปิดได้ก็เสร็จแล้ว ถ้าขึ้นว่า \"การตั้งค่าที่จำกัด\" ให้กดตกลงแล้วทำข้อ 2", "Tap it even if it is grey. If it turns on, you are done. If it says \"Restricted setting\", tap OK and go to step 2"), access);
-            step(list, 2, false, Lang.t("ปลดล็อก CarOps", "Unlock CarOps"), Lang.t("กดจุดสามจุดมุมขวาบน แล้วเลือก \"อนุญาตการตั้งค่าที่จำกัด\" เมนูนี้จะมีหลังทำข้อ 1 แล้วเท่านั้น", "Tap the three dots at the top right, then \"Allow restricted settings\". It is there only after step 1"), appDetails());
-            step(list, 3, false, Lang.t("เปิดสวิตช์อีกครั้ง", "Turn on the switch again"), Lang.t("รอบนี้จะเปิดได้", "This time it works"), access);
-            return;
-        }
+        if (helpMusic) accessSteps(list); else windowSteps(list);
+    }
+
+    /** Android's switch for music control. Before Android 11 there is only the list of all apps. */
+    private Intent accessPage() {
+        Intent own = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(this, MediaAccessService.class).flattenToString());
+        return Build.VERSION.SDK_INT >= 33 || Build.VERSION.SDK_INT >= 30 && getPackageManager().resolveActivity(own, 0) != null ? own : new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+    }
+
+    private void accessSteps(LinearLayout list) {
+        Intent access = accessPage();
+        if (guide == null) words(list, Lang.t("CarOps ต้องเข้าถึงการแจ้งเตือนเพื่อเห็นเพลงที่เล่นอยู่ แต่ไม่อ่านข้อความแจ้งเตือน", "CarOps needs access to notifications to see what is playing. It never reads them"));
+        step(list, 1, false, Lang.t("เปิดสวิตช์ให้ CarOps", "Turn on the switch for CarOps"), Lang.t("แตะสวิตช์แม้เป็นสีเทา ถ้าเปิดได้ก็เสร็จแล้ว ถ้าขึ้นว่า \"การตั้งค่าที่จำกัด\" ให้กดตกลงแล้วทำข้อ 2", "Tap it even if it is grey. If it turns on, you are done. If it says \"Restricted setting\", tap OK and go to step 2"), access);
+        step(list, 2, false, Lang.t("ปลดล็อก CarOps", "Unlock CarOps"), Lang.t("กดจุดสามจุดมุมขวาบน แล้วเลือก \"อนุญาตการตั้งค่าที่จำกัด\" เมนูนี้จะมีหลังทำข้อ 1 แล้วเท่านั้น", "Tap the three dots at the top right, then \"Allow restricted settings\". It is there only after step 1"), appDetails());
+        step(list, 3, false, Lang.t("เปิดสวิตช์อีกครั้ง", "Turn on the switch again"), Lang.t("รอบนี้จะเปิดได้", "This time it works"), access);
+    }
+
+    private void windowSteps(LinearLayout list) {
         boolean windows = windowsOn(), maker = windows || Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1;
         if (!windows) prefs.edit().putInt("windowsOffIn", boot()).apply(); // Until the restart in step 3 Android puts windows in the wrong place.
-        words(list, Lang.t("ใช้แสดงแผนที่ในการ์ดและแบ่งจอ ทำครั้งเดียว", "For the map in its card and for split screen. You do this once"));
+        if (guide == null) words(list, Lang.t("ใช้แสดงแผนที่ในการ์ดและแบ่งจอ ทำครั้งเดียว", "For the map in its card and for split screen. You do this once"));
         step(list, 1, maker, Lang.t("เปิดตัวเลือกสำหรับนักพัฒนา", "Turn on Developer options"), Lang.t("เลื่อนลงไปแตะ \"หมายเลขบิลด์\" ติดกัน 7 ครั้ง ถ้าเครื่องถามรหัส ให้ถามร้านที่ติดตั้ง", "Scroll down and tap \"Build number\" 7 times. If the unit asks for a password, ask the shop that installed it"), new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS));
         step(list, 2, windows, Lang.t("เปิดหน้าต่างรูปแบบอิสระ", "Turn on freeform windows"), Lang.t("เปิดสวิตช์ \"เปิดใช้หน้าต่างรูปแบบอิสระ\" ใกล้ล่างสุดของหน้า", "Turn on \"Enable freeform windows\", near the bottom of the page"), maker ? new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) : null);
         step(list, 3, false, Lang.t("รีสตาร์ทจอ", "Restart the unit"), Lang.t("กดรีสตาร์ทที่ตัวเครื่อง แค่ดับรถอาจไม่พอ", "Use the unit's own restart. Turning the car off may not be enough"), null);
@@ -2007,6 +2393,7 @@ public class MainActivity extends Activity {
                 c.addView(scroll(list), size(-1, 0, 1));
                 c = list;
                 row(c, Lang.t("เวอร์ชัน", "Version"), Update.current(this) + (update == null ? "" : Lang.t(" มีเวอร์ชันใหม่ ", ", new: ") + update.version), pill(update == null ? Lang.t("ตรวจอัปเดต", "Check for updates") : Lang.t("อัปเดต", "Update"), update == null ? look.soft : look.accent, update == null ? look.ink : look.onAccent, v -> checkUpdate(true)), -2, 64);
+                row(c, Lang.t("ตัวช่วยตั้งค่า", "Setup guide"), Lang.t("หน้าหลัก แผนที่ เพลง และสิทธิ์ต่าง ๆ", "Home screen, map, music and permissions"), pill(Lang.t("เปิด", "Open"), look.soft, look.ink, v -> openGuide("end")), -2, 64);
                 row(c, Lang.t("ตำแหน่ง", "Location"), drive.allowed() ? Lang.t("เปิดสิทธิ์แล้ว", "Allowed") : Lang.t("ใช้กับความเร็วและอากาศ", "Used for speed and weather"), pill(drive.allowed() ? Lang.t("ดูสิทธิ์", "View") : Lang.t("เปิดสิทธิ์", "Allow"), look.soft, look.ink, v -> {
                     if (drive.allowed()) open(appDetails()); else askLocation();
                 }), -2, 64);
@@ -3107,6 +3494,10 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onActivityResult(int code, int result, Intent data) {
+        if (code == ASK_HOME) {
+            homeAsked = !isHome(); // The next try opens Android's own list instead.
+            checkGuide();
+        }
         if (code != PICK_PHOTO || result != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         worker.execute(() -> {
