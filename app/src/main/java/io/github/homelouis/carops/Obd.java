@@ -30,20 +30,48 @@ import java.util.Locale;
 import java.util.UUID;
 
 /**
- * Temperatures, voltage and odometer from an ELM327 adapter in the car's OBD2 socket. It only asks: services 01 and 22 read, and nothing here writes
- * to the car or clears a code. Without an adapter chosen by the driver nothing runs.
+ * Temperatures, voltage and odometer from an ELM327 adapter in the car's OBD2 socket. It only asks: services 01, 09, 21 and 22 read, and nothing here
+ * writes to the car or clears a code. Without an adapter chosen by the driver nothing runs.
  */
 final class Obd {
     static final int OFF = 0, CONNECTING = 1, SILENT = 2, ON = 3, FAILED = 4;
     static final int NONE = Integer.MIN_VALUE;
     private static final String TAG = "CarOpsObd";
     private static final UUID SERIAL = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
-    /**
-     * Gearbox fluid on Hondas with 29-bit addresses: module, question, and which byte of the answer is the temperature + 40. The first comes with
-     * recorded answers from a 2016 Civic, the others from related cars. Source: github.com/OBDb/Honda-Civic
-     */
-    private static final String[][] GEAR = {{"DA1EF1", "222301", "26"}, {"DA1EF1", "222201", "26"}, {"DA1DF1", "222201", "26"}};
-    private static final String[] ODO = {"DA10F1", "222660", "43"};
+    /** Set while the car's own number is looked at, and after it did not help. */
+    static final int LOOKING = 1, UNKNOWN = 2;
+
+    /** One value that every make asks for in its own way: gearbox, odometer, oil, charge and temperature of the drive battery. */
+    final class Slot {
+        final char kind;
+        private final long every;
+        private List<ObdCars.Ask> asks = new ArrayList<>();
+        private ObdCars.Ask works;
+        private long at;
+        private volatile double value = Double.NaN;
+        /** There is a question for it, a car answered it, and nobody has confirmed that question yet. */
+        volatile boolean possible, answers, trial;
+
+        Slot(char kind, long every) { this.kind = kind; this.every = every; }
+
+        int value() { double v = value; return Double.isNaN(v) ? NONE : (int) Math.round(v); }
+
+        private void reset() {
+            asks = ObdCars.asks(context, car(), kind);
+            works = null;
+            at = 0;
+            value = Double.NaN;
+            answers = trial = false;
+            possible = !asks.isEmpty();
+        }
+    }
+
+    final Slot gear = new Slot('G', 2000), oil = new Slot('L', 5000), charge = new Slot('S', 5000), pack = new Slot('T', 5000), odo = new Slot('O', 60_000);
+    private final Slot[] slots = {gear, odo, charge, pack, oil};
+    volatile int detecting;
+    /** Questions tried and to try while a new car is looked at, or 0 of 0. */
+    volatile int tried, toTry;
+    private volatile boolean again;
 
     private final Context context;
     private final SharedPreferences prefs;
@@ -55,11 +83,11 @@ final class Obd {
     private InputStream in;
     private OutputStream out;
     private String header = "";
+    private int protocol;
     private int silences;
 
     volatile int state = OFF;
-    /** Degrees Celsius and kilometres, or NONE. */
-    volatile int coolant = NONE, gear = NONE, odo = NONE, rpm = NONE;
+    volatile int coolant = NONE, rpm = NONE;
     /** Stored engine codes, or NONE. The warning light has its own flag. */
     volatile int codes = NONE;
     volatile boolean light;
@@ -99,6 +127,37 @@ final class Obd {
 
     String address() { return prefs.getString("obd", ""); }
     boolean chosen() { return !address().isEmpty(); }
+
+    /** "make|model|year", "-" for a car that is not listed, or nothing. */
+    String car() { return prefs.getString("obdCar", ""); }
+
+    void setCar(String car) {
+        prefs.edit().putString("obdCar", car).remove("obdCarFound").apply();
+        detecting = 0;
+        tryAgain();
+    }
+
+    /** Read the make from the car's number again. */
+    void detect() {
+        prefs.edit().remove("obdCar").remove("obdCarFound").apply();
+        detecting = LOOKING;
+        tryAgain();
+    }
+
+    /** Which values the chosen car may have, before it has answered anything. */
+    private void offers() {
+        for (Slot s : slots) {
+            s.possible = !ObdCars.asks(context, car(), s.kind).isEmpty();
+            s.answers = false;
+        }
+    }
+
+    /** Ask the car everything anew. */
+    void tryAgain() {
+        offers();
+        again = true;
+        changed.run();
+    }
     private BluetoothAdapter bluetooth() { BluetoothManager m = context.getSystemService(BluetoothManager.class); return m == null ? null : m.getAdapter(); }
     boolean hasBluetooth() { return bluetooth() != null; }
     boolean bluetoothOn() { return bluetooth() != null && bluetooth().isEnabled(); }
@@ -174,6 +233,7 @@ final class Obd {
     void start() {
         active = true;
         if (thread != null || !chosen()) return;
+        offers();
         Thread t = new Thread(this::run, "obd");
         thread = t;
         t.start();
@@ -194,9 +254,18 @@ final class Obd {
 
     void destroy() { endSearch(); close(); listen(false); }
 
-    private void clear() { coolant = gear = odo = rpm = codes = NONE; light = false; volts = -1; }
+    private void clear() {
+        coolant = rpm = codes = NONE;
+        light = false;
+        volts = -1;
+        for (Slot s : slots) s.value = Double.NaN;
+    }
     /** Something to show on the home screen. */
-    boolean known() { return coolant != NONE || gear != NONE || rpm != NONE; }
+    boolean known() {
+        if (coolant != NONE || rpm != NONE) return true;
+        for (Slot s : slots) if (s.kind != 'O' && s.value() != NONE) return true;
+        return false;
+    }
     private boolean mine() { return thread == Thread.currentThread(); }
     private void to(int s) { if (mine() && state != s) { state = s; main.post(changed); } }
 
@@ -270,63 +339,141 @@ final class Obd {
     }
 
     private void talk() throws IOException, InterruptedException {
-        header = "";
         silences = 0;
-        send("ATZ", 4000);
-        for (String s : new String[]{"ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"}) send(s, 2000);
+        reset();
         Log.i(TAG, "adapter " + send("ATI", 2000));
         volts();
-        String first = send("0100", 15_000);
-        while (mine() && data(first, "4100") == null) { // The engine is off, or the adapter does not know this car.
+        for (Slot s : slots) s.reset();
+        while (mine() && !wakes()) { // The engine is off, or the adapter does not know this car.
             to(SILENT);
             volts();
             main.post(measured);
             pause(8000);
-            first = send("0100", 15_000);
+            if (again) for (Slot s : slots) s.reset(); // Another car was chosen. Its number is read once it answers.
         }
-        String protocol = send("ATDPN", 2000).replace("A", "");
-        boolean long29 = protocol.equals("7");
-        Log.i(TAG, "protocol " + protocol + ", 0100 " + flat(first));
-        if (long29) send("ATST64", 2000); // Up to 0.4 s for the long answers of the gearbox.
-        String all = long29 ? "DB33F1" : "";
-        if (long29) for (String[] q : new String[][]{GEAR[0], GEAR[1], GEAR[2], ODO, {"DA60F1", "227022"}}) Log.i(TAG, q[0] + " " + q[1] + " " + flat(ask(q[0], q[1]))); // Once, to see what this car knows.
+        send("ATST64", 2000); // Up to 0.4 s for the long answers.
         to(ON);
-        int way = 0, misses = 0;
-        boolean works = false;
-        long warmAt = 0, minuteAt = 0, voltsAt = 0;
+        again = true;
+        long warmAt = 0, minuteAt = 0, voltsAt = 0, probeAt = 0;
+        int probes = 0;
+        List<ObdCars.Ask> left = new ArrayList<>();
         while (mine()) {
             while (mine() && !active) Thread.sleep(300);
             long now = SystemClock.elapsedRealtime();
-            byte[] d = data(ask(all, "010C"), "410C"); // The only one that changes fast, so it is asked in every round.
+            if (again) {
+                again = false;
+                if (car().isEmpty()) look(true);
+                for (Slot s : slots) s.reset();
+                left = untried();
+                tried = 0;
+                toTry = left.size();
+                main.post(changed);
+                while (mine() && !again && !left.isEmpty()) { tried++; attempt(left.remove(0), true); }
+                tried = toTry = probes = 0;
+                probeAt = SystemClock.elapsedRealtime();
+                main.post(changed);
+                if (again) continue;
+            }
+            byte[] d = data(ask("010C"), "410C"); // The only one that changes fast, so it is asked in every round.
             rpm = d == null || d.length < 2 ? NONE : ((d[0] & 255) << 8 | d[1] & 255) / 4;
-            boolean warm = warmAt == 0 || now - warmAt > 2000, minute = minuteAt == 0 || now - minuteAt > 60_000;
-            if (warm) {
+            if (warmAt == 0 || now - warmAt > 2000) {
                 warmAt = now;
-                d = data(ask(all, "0105"), "4105");
+                d = data(ask("0105"), "4105");
                 coolant = d == null || d.length < 1 ? NONE : (d[0] & 255) - 40;
             }
-            if (warm && long29 && way < GEAR.length) {
-                int t = temperature(ask(GEAR[way][0], GEAR[way][1]), GEAR[way]);
-                gear = t;
-                if (t != NONE) works = true;
-                else if (!works && coolant != NONE && ++misses >= 3) // Not while the engine is off, when nothing answers.
-                    { way++; misses = 0; }
+            // Some modules wake up late, so what is missing gets two more chances, one question at a time to keep the engine speed moving.
+            if (!left.isEmpty()) attempt(left.remove(0), false);
+            else if (probes < 2 && now - probeAt > 45_000 && known()) { left = untried(); probes++; probeAt = now; }
+            for (Slot s : slots) if (s.works != null && now - s.at > s.every) {
+                s.at = now;
+                double v = s.works.read(ask(s.works));
+                if (s.kind != 'O' || !Double.isNaN(v)) s.value = v;
             }
-            if (minute) {
+            if (minuteAt == 0 || now - minuteAt > 60_000) {
                 minuteAt = now;
-                d = data(ask(all, "0101"), "4101");
+                d = data(ask("0101"), "4101");
                 codes = d == null || d.length < 1 ? NONE : d[0] & 127;
                 light = codes != NONE && (d[0] & 128) != 0;
-                int km = long29 ? kilometres(ask(ODO[0], ODO[1])) : NONE;
-                if (km != NONE) odo = km;
             }
             if (voltsAt == 0 || now - voltsAt > 5000) { voltsAt = now; volts(); }
-            boolean silent = coolant == NONE && gear == NONE && rpm == NONE;
+            boolean silent = !known();
             to(silent ? SILENT : ON);
             main.post(measured);
             pause(silent ? 3000 : 150);
         }
     }
+
+    private void reset() throws IOException, InterruptedException {
+        header = "";
+        send("ATZ", 4000);
+        for (String s : new String[]{"ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"}) send(s, 2000);
+    }
+
+    /** Whether the car answers, and in which of the adapter's languages. */
+    private boolean wakes() throws IOException, InterruptedException {
+        if (!header.isEmpty()) reset(); // From the try with a fixed language.
+        String first = send("0100", 15_000);
+        boolean yes = data(first, "4100") != null;
+        if (yes) {
+            try { protocol = Integer.parseInt(send("ATDPN", 2000).replace("A", ""), 16); } catch (NumberFormatException e) { protocol = 0; }
+        } else if (car().isEmpty() || !charge.asks.isEmpty()) { // Electric cars need not answer the question that every engine does.
+            protocol = 6;
+            send("ATSP6", 2000);
+            header = "?"; // Whatever comes of it, the next try starts from the beginning.
+            if (car().isEmpty()) yes = look(false);
+            else for (Slot s : new Slot[]{charge, pack}) for (ObdCars.Ask a : s.asks) if (!yes && fits(a)) yes = ask(a) != null;
+        }
+        if (yes) Log.i(TAG, "protocol " + protocol + ", 0100 " + flat(first));
+        return yes;
+    }
+
+    /** Finds the make, and for some cars the model and year, in the car's own number. The number is not kept, shown or logged. */
+    private boolean look(boolean told) throws IOException, InterruptedException {
+        if (told) { detecting = LOOKING; main.post(changed); }
+        String car = null;
+        for (String to : wide() ? new String[]{"DA10", "DA11", "DA0E", ""} : narrow() ? new String[]{"7E0", ""} : new String[]{""}) {
+            if (car != null) break;
+            if (to.isEmpty()) everyone(); else head(to, "", false);
+            byte[] d = data(send("0902", 5000), "4902");
+            if (d != null && d.length >= 18) car = ObdCars.from(new String(d, d.length - 17, 17, StandardCharsets.US_ASCII));
+        }
+        if (!mine() || !car().isEmpty()) return true; // Chosen by hand in the meantime.
+        if (car == null && !told) return false;
+        Log.i(TAG, "car number: " + (car == null ? "no use" : car));
+        if (car != null) prefs.edit().putString("obdCar", car).putBoolean("obdCarFound", true).apply();
+        detecting = car == null ? UNKNOWN : 0;
+        main.post(changed);
+        return car != null;
+    }
+
+    /** Every way this car may know for the values that are still missing. */
+    private List<ObdCars.Ask> untried() {
+        List<ObdCars.Ask> l = new ArrayList<>();
+        for (Slot s : slots) if (s.works == null) for (ObdCars.Ask a : s.asks) if (fits(a)) l.add(a);
+        return l;
+    }
+
+    /** The first question that brings a sensible value is the one to go on with. */
+    private void attempt(ObdCars.Ask a, boolean first) throws IOException, InterruptedException {
+        Slot s = null;
+        for (Slot x : slots) if (x.kind == a.kind) s = x;
+        if (s == null || s.works != null && (!first || s.kind != 'G')) return; // The gearbox is worth comparing in the log.
+        byte[] d = ask(a);
+        double v = a.read(d);
+        boolean trial = a.trial(ObdCars.year(car()));
+        if (first) Log.i(TAG, s.kind + " " + a.to + " " + a.what + (trial ? " trial, " : ", ") + (d == null ? "no answer" : v + " in " + d.length + " bytes"));
+        if (Double.isNaN(v) || s.works != null) return;
+        s.works = a;
+        s.at = SystemClock.elapsedRealtime();
+        s.value = v;
+        s.trial = trial;
+        s.answers = true;
+        main.post(changed);
+    }
+
+    private boolean wide() { return protocol == 7 || protocol == 9; }
+    private boolean narrow() { return protocol == 6 || protocol == 8; }
+    private boolean fits(ObdCars.Ask a) { return a.to.length() == 4 ? wide() : narrow(); }
 
     private void pause(long ms) throws InterruptedException { Thread.sleep(ms); }
 
@@ -337,12 +484,33 @@ final class Obd {
         } catch (NumberFormatException e) { volts = -1; }
     }
 
-    private String ask(String to, String what) throws IOException, InterruptedException {
-        if (!to.isEmpty() && !to.equals(header)) {
-            send("ATSH" + to, 2000);
-            header = to;
-        }
+    /** A question that every car knows. */
+    private String ask(String what) throws IOException, InterruptedException {
+        everyone();
         return send(what, 5000);
+    }
+
+    /** The bytes after the echo of the question, or null. */
+    private byte[] ask(ObdCars.Ask a) throws IOException, InterruptedException {
+        head(a.to, a.from, a.flow);
+        return data(send(a.what, 5000), (a.what.startsWith("21") ? "61" : "62") + a.what.substring(2));
+    }
+
+    private void everyone() throws IOException, InterruptedException {
+        if (header.isEmpty()) return; // Never changed.
+        head(wide() ? "DB33" : "7DF", "", false);
+    }
+
+    /** Whom to ask, who answers, and for modules with unusual addresses how to tell them to go on after the first part of a long answer. */
+    private void head(String to, String from, boolean flow) throws IOException, InterruptedException {
+        boolean own = narrow() && !from.isEmpty() && !from.startsWith("7E"), told = narrow() && flow;
+        String next = to + (own ? " " + from : "") + (told ? " flow" : "");
+        if (next.equals(header)) return;
+        send("ATSH" + to + (to.length() == 4 ? "F1" : ""), 2000);
+        if (own) send("ATCRA" + from, 2000); else if (header.contains(" ") || header.isEmpty()) send("ATAR", 2000);
+        if (told) for (String s : new String[]{"ATFCSH" + to, "ATFCSD300000", "ATFCSM1"}) send(s, 2000);
+        else if (header.endsWith("flow")) send("ATFCSM0", 2000);
+        header = next;
     }
 
     /** One line out, and everything up to the prompt back. A Bluetooth stream has no time limit of its own. */
@@ -390,21 +558,5 @@ final class Obd {
         byte[] b = new byte[hex.length() / 2];
         for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
         return b;
-    }
-
-    static int temperature(String answer, String[] question) {
-        byte[] d = data(answer, "62" + question[1].substring(2));
-        int at = Integer.parseInt(question[2]);
-        if (d == null || d.length <= at) return NONE;
-        int t = (d[at] & 255) - 40;
-        return t > -40 && t <= 180 ? t : NONE; // 0 and 255 are what a missing sensor sends.
-    }
-
-    static int kilometres(String answer) {
-        byte[] d = data(answer, "622660");
-        int at = Integer.parseInt(ODO[2]);
-        if (d == null || d.length < at + 3) return NONE;
-        int km = (d[at] & 255) << 16 | (d[at + 1] & 255) << 8 | d[at + 2] & 255;
-        return km > 0 && km < 2_000_000 ? km : NONE;
     }
 }

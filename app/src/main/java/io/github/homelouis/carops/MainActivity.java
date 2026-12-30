@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
     private static final int DRIVE_MS = 45_000;
     private static final long PICK_MS = 10_000;
     private static final int OBD_ROW = 38;
-    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5, OBD = 6;
+    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5, OBD = 6, OBD_CAR = 7;
     private static final int FULL = 1;
     private static final int FREEFORM = 5; // Android's windowing mode for apps in a window.
     /** Android 11, as on the Q11, does not shrink a full-screen app that is opened again with a smaller size. */
@@ -117,7 +117,8 @@ public class MainActivity extends Activity {
     private CarData car;
     private Obd obd;
     private EngineRow obdRow;
-    private final TextView[] obdCells = new TextView[6]; // On the adapter's page.
+    private final java.util.Map<Character, TextView> obdCells = new java.util.HashMap<>(); // On the adapter's page.
+    private String pickMake = "", pickModel; // While choosing the car. No model yet is null, "" is one that is not listed.
     private Drive drive;
     private Care care;
     private Session session;
@@ -432,6 +433,8 @@ public class MainActivity extends Activity {
         else if (page == SPLIT && picking >= 0 && splitApp(0) != null && splitApp(1) != null) pickFor(-1);
         else if (page == SETTINGS && section.equals("paint")) { section = "road"; build(); }
         else if (page == OBD) go(SETTINGS);
+        else if (page == OBD_CAR && pickModel != null) { pickModel = null; build(); }
+        else if (page == OBD_CAR) go(OBD);
         else if (page != HOME || quick) go(HOME); // Home never exits.
     }
 
@@ -506,7 +509,7 @@ public class MainActivity extends Activity {
         strip = null;
         shownOdo = odo();
         obdRow = null;
-        java.util.Arrays.fill(obdCells, null);
+        obdCells.clear();
         mapWell = null;
         wells[0] = wells[1] = null;
         splitSpeed = null;
@@ -539,6 +542,7 @@ public class MainActivity extends Activity {
             else if (page == SPLIT) splitPicker(sheet);
             else if (page == HELP) helpPage(sheet);
             else if (page == OBD) obdPage(sheet);
+            else if (page == OBD_CAR) obdCarPage(sheet);
             else carePage(sheet);
             root.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
         }
@@ -1000,16 +1004,50 @@ public class MainActivity extends Activity {
 
     private static String degrees(int t) { return t == Obd.NONE ? "--" : t + "°"; }
 
-    private void showObd() {
-        String[] s = {degrees(obd.coolant), degrees(obd.gear), obd.volts < 0 ? "--" : String.format(Locale.US, "%.1f V", obd.volts), obd.odo == Obd.NONE ? "--" : String.format(Locale.US, "%,d", obd.odo) + Lang.t(" กม.", " km"),
-                obd.rpm == Obd.NONE ? "--" : String.format(Locale.US, "%,d", obd.rpm / 10 * 10), obd.codes == Obd.NONE ? "--" : obd.codes == 0 && !obd.light ? Lang.t("ปกติ", "OK") : obd.codes + Lang.t(" โค้ด", obd.codes == 1 ? " code" : " codes")};
-        if (gauge != null) gauge.setEngine(obd.rpm == Obd.NONE ? null : s[4], obd.known() ? new String[]{s[0], s[1], s[2]} : null);
-        if (obdRow != null) {
-            obdRow.setVisibility(obd.known() ? View.VISIBLE : View.GONE);
-            obdRow.set(new String[]{s[0], s[1], s[2]});
-            obdRow.setContentDescription(Lang.t("น้ำหล่อเย็น ", "Coolant ") + s[0] + Lang.t(" เกียร์ ", ", gearbox ") + s[1] + Lang.t(" แบตเตอรี่ ", ", battery ") + s[2]);
+    /** One value from the car as text: the letters of EngineRow, and R engine speed, E stored codes, O odometer. */
+    private String obdText(char kind) {
+        switch (kind) {
+            case 'C': return degrees(obd.coolant);
+            case 'G': return degrees(obd.gear.value());
+            case 'L': return degrees(obd.oil.value());
+            case 'T': return degrees(obd.pack.value());
+            case 'S': return obd.charge.value() == Obd.NONE ? "--" : obd.charge.value() + "%";
+            case 'V': return obd.volts < 0 ? "--" : String.format(Locale.US, "%.1f V", obd.volts);
+            case 'R': return obd.rpm == Obd.NONE ? "--" : String.format(Locale.US, "%,d", obd.rpm / 10 * 10);
+            case 'O': return obd.odo.value() == Obd.NONE ? "--" : String.format(Locale.US, "%,d", obd.odo.value()) + Lang.t(" กม.", " km");
+            default: return obd.codes == Obd.NONE ? "--" : obd.codes == 0 && !obd.light ? Lang.t("ปกติ", "OK") : obd.codes + Lang.t(" โค้ด", obd.codes == 1 ? " code" : " codes");
         }
-        for (int i = 0; i < obdCells.length; i++) if (obdCells[i] != null) obdCells[i].setText(s[i]);
+    }
+
+    private Obd.Slot obdSlot(char kind) { return kind == 'G' ? obd.gear : kind == 'L' ? obd.oil : kind == 'T' ? obd.pack : kind == 'S' ? obd.charge : kind == 'O' ? obd.odo : null; }
+
+    /** The values for the home screen, three at most: the driver's choice, or the first proven ones this car has. Those it does not have take no room. */
+    private String obdShown() {
+        String own = prefs.getString("obdShow", null);
+        StringBuilder b = new StringBuilder();
+        for (char k : OBD_ORDER.toCharArray()) {
+            Obd.Slot s = obdSlot(k);
+            boolean has = !obdText(k).equals("--") || s != null && s.answers;
+            if (has && b.length() < 3 && (own == null ? s == null || !s.trial : own.indexOf(k) >= 0)) b.append(k);
+        }
+        return b.toString();
+    }
+
+    private void showObd() {
+        String kinds = obd.known() ? obdShown() : "";
+        String[] values = new String[kinds.length()];
+        StringBuilder said = new StringBuilder();
+        for (int i = 0; i < values.length; i++) {
+            values[i] = obdText(kinds.charAt(i));
+            said.append(i > 0 ? ", " : "").append(obdName(kinds.charAt(i))).append(' ').append(values[i]);
+        }
+        if (gauge != null) gauge.setEngine(obd.rpm == Obd.NONE ? null : obdText('R'), kinds, kinds.isEmpty() ? null : values);
+        if (obdRow != null) {
+            obdRow.setVisibility(kinds.isEmpty() ? View.GONE : View.VISIBLE);
+            obdRow.set(kinds, values);
+            obdRow.setContentDescription(said);
+        }
+        for (java.util.Map.Entry<Character, TextView> c : obdCells.entrySet()) c.getValue().setText(obdText(c.getKey()));
     }
 
     private void obdChanged() {
@@ -1660,6 +1698,149 @@ public class MainActivity extends Activity {
 
     // ---- The OBD2 adapter ----
 
+    private static final String OBD_ORDER = "CGSTVL";
+
+    private static String obdName(char kind) {
+        switch (kind) {
+            case 'C': return Lang.t("น้ำหล่อเย็น", "Coolant");
+            case 'G': return Lang.t("น้ำมันเกียร์", "Gearbox fluid");
+            case 'L': return Lang.t("น้ำมันเครื่อง", "Engine oil");
+            case 'S': return Lang.t("ไฟในแบตขับเคลื่อน", "Drive battery charge");
+            case 'T': return Lang.t("อุณหภูมิแบตขับเคลื่อน", "Drive battery temperature");
+            case 'V': return Lang.t("แบตเตอรี่ 12 โวลต์", "12 V battery");
+            case 'R': return Lang.t("รอบเครื่อง", "Engine speed");
+            case 'O': return Lang.t("เลขไมล์จากรถ", "Odometer from the car");
+            default: return Lang.t("ไฟเครื่องยนต์", "Check engine");
+        }
+    }
+
+    private String obdNote(char kind) {
+        Obd.Slot s = obdSlot(kind);
+        if (s != null && s.answers && s.trial) return Lang.t("ค่าทดลอง ยังไม่ยืนยันกับรถปีนี้ ให้เทียบก่อนเชื่อ", "On trial: not confirmed for this year. Compare it first");
+        if (s != null && !s.answers && obd.state == Obd.ON) return obd.toTry > 0 ? Lang.t("กำลังลองถามรถ", "Asking the car") : Lang.t("รถคันนี้ไม่ตอบค่านี้", "This car does not answer");
+        switch (kind) {
+            case 'C': return Lang.t("อุณหภูมิเครื่องยนต์", "Engine temperature");
+            case 'G': case 'L': return Lang.t("อุณหภูมิ", "Temperature");
+            case 'S': return Lang.t("ของรถไฟฟ้าหรือไฮบริด", "Of an electric car or a hybrid");
+            case 'T': return Lang.t("ของรถไฟฟ้าหรือไฮบริด", "Of an electric car or a hybrid");
+            case 'V': return Lang.t("วัดที่ช่อง OBD2", "Measured at the OBD2 socket");
+            case 'R': return Lang.t("อยู่ข้างความเร็วที่หน้าแรก", "Next to the speed on the home page");
+            case 'O': return Lang.t("แตะเพื่อใช้เลขนี้ในดูแลรถ", "Tap to use it for car care");
+            default: return Lang.t("จำนวนโค้ดที่รถเก็บไว้ CarOps ไม่ลบโค้ด", "Codes the car has stored. CarOps never clears them");
+        }
+    }
+
+    private String obdCarName() {
+        String[] p = obd.car().split("\\|", -1);
+        if (p.length < 3) return obd.car().isEmpty() ? Lang.t("รถของคุณ", "Your car") : Lang.t("รถที่ไม่มีในรายการ", "A car that is not listed");
+        String name = p[1].isEmpty() ? p[0] : p[1].startsWith(p[0]) ? p[1] : p[0] + " " + p[1];
+        return p[2].isEmpty() ? name : name + " " + p[2];
+    }
+
+    private String obdCarNote() {
+        if (obd.car().isEmpty()) return obd.detecting == Obd.UNKNOWN ? Lang.t("รถไม่บอกว่าเป็นรุ่นไหน เลือกเองได้", "The car does not say what it is. Choose it yourself")
+                : obd.state == Obd.ON ? Lang.t("กำลังดูว่าเป็นรถอะไร", "Finding out what car this is") : Lang.t("จะรู้เองเมื่อรถตอบ หรือเลือกเอง", "Found when the car answers, or choose it yourself");
+        if (obd.car().equals("-")) return Lang.t("อ่านเฉพาะค่าที่รถทุกยี่ห้อมี", "Only values that every make has");
+        if (obd.car().contains("||")) return Lang.t("รู้แค่ยี่ห้อ เลือกรุ่นเพื่อให้อ่านได้ตรงขึ้น", "Only the make is known. Choose the model for better readings");
+        return prefs.getBoolean("obdCarFound", false) ? Lang.t("รู้จากเลขตัวถัง ถ้าไม่ตรงให้เปลี่ยน", "Found from the car's number. Change it if it is wrong") : Lang.t("เลือกเอง", "Chosen by you");
+    }
+
+    /** A value with a switch for the home screen. */
+    private void obdValue(LinearLayout list, char kind) {
+        String shown = obdShown(), own = prefs.getString("obdShow", null), now = own == null ? shown : own;
+        boolean on = now.indexOf(kind) >= 0;
+        LinearLayout both = box(false);
+        both.setGravity(Gravity.CENTER_VERTICAL);
+        TextView t = text("", 27, look.ink, true);
+        obdCells.put(kind, t);
+        both.addView(t);
+        gap(both, 24);
+        both.addView(pill(Lang.t("หน้าแรก", "Home"), on ? look.accent : look.soft, on ? look.onAccent : look.dim, v -> {
+            if (!on && shown.length() >= 3 && now.length() >= 3) { say(Lang.t("หน้าแรกแสดงได้ 3 ค่า เอาออกหนึ่งค่าก่อน", "The home page has room for 3. Take one off first")); return; }
+            set("obdShow", on ? now.replace(String.valueOf(kind), "") : now + kind);
+        }), size(-2, 60, 0));
+        row(list, obdName(kind), obdNote(kind), both, -2, 64);
+        t.setSelected(on);
+    }
+
+    private void pickCar() {
+        String[] p = obd.car().split("\\|", -1);
+        pickMake = p.length < 3 ? "" : p[0];
+        pickModel = null;
+        go(OBD_CAR);
+    }
+
+    /** Make, then model, then year. The last tap goes back. */
+    private void obdCarPage(LinearLayout sheet) {
+        header(sheet, Lang.t("เลือกรถ", "Choose the car"));
+        LinearLayout card = box(true);
+        card.setPadding(px(32), px(14), px(32), px(20));
+        backdrop.applyGlass(card, 30, 0);
+        LinearLayout list = box(true);
+        card.addView(scroll(list), size(-1, 0, 1));
+        sheet.addView(card, size(-1, 0, 1));
+        java.util.Map<String, java.util.Map<String, List<ObdCars.Ask>>> all = ObdCars.all(this);
+        if (pickModel == null) {
+            row(list, Lang.t("ให้แอปดูเอง", "Let the app find out"), Lang.t("อ่านยี่ห้อจากเลขตัวถัง เลขนี้ไม่ถูกเก็บหรือส่งไปไหน", "Reads the make from the car's number, which is not stored or sent"),
+                    pill(Lang.t("ตรวจ", "Find"), look.accent, look.onAccent, v -> { obd.detect(); go(OBD); }), -2, 64);
+            List<String> makes = new ArrayList<>(all.keySet());
+            makes.add("");
+            chips(list, Lang.t("ยี่ห้อ", "Make"), makes, pickMake.isEmpty() ? null : pickMake, Lang.t("ไม่มีในนี้", "Not here"), m -> {
+                if (m.isEmpty()) { obd.setCar("-"); go(OBD); return; }
+                pickMake = m;
+                if (all.get(m).size() < 2) pickModel = ""; // Nothing is known about its models.
+                build();
+                if (pickModel == null && scroller != null) { ScrollView at = scroller; at.post(() -> at.fullScroll(View.FOCUS_DOWN)); }
+            });
+            if (all.containsKey(pickMake)) {
+                List<String> models = new ArrayList<>(all.get(pickMake).keySet());
+                models.remove("");
+                models.add("");
+                chips(list, Lang.t("รุ่นของ ", "Models by ") + pickMake, models, null, Lang.t("รุ่นอื่น", "Another"), m -> {
+                    pickModel = m;
+                    if (m.isEmpty()) { obd.setCar(pickMake + "||"); go(OBD); } else build();
+                });
+            }
+            return;
+        }
+        if (pickModel.isEmpty()) { // A make without a list of its own.
+            words(list, Lang.t("ยังไม่มีข้อมูลเฉพาะของ ", "There is no data yet for ") + pickMake + Lang.t(" แอปจะอ่านค่าที่รถทุกยี่ห้อมี เช่น น้ำหล่อเย็น รอบเครื่อง และแบตเตอรี่", ". The app reads what every make has, such as coolant, engine speed and battery"));
+            list.addView(pill(Lang.t("ใช้แบบนี้", "Use this"), look.accent, look.onAccent, v -> { obd.setCar(pickMake + "||"); go(OBD); }), size(-2, 64, 0));
+            return;
+        }
+        List<String> years = new ArrayList<>();
+        for (int y = java.time.LocalDate.now().getYear() + 1, last = y - 22; y > last; y--) years.add(String.valueOf(y));
+        years.add("");
+        String[] p = obd.car().split("\\|", -1);
+        String now = p.length == 3 && p[0].equals(pickMake) && p[1].equals(pickModel) ? p[2] : null;
+        chips(list, Lang.t("ปีของ ", "Year of the ") + pickModel, years, now, Lang.t("ไม่แน่ใจ", "Not sure"), y -> { obd.setCar(pickMake + "|" + pickModel + "|" + y); go(OBD); });
+    }
+
+    /** Big buttons in rows. The empty one is named by the caller. */
+    private void chips(LinearLayout list, String title, List<String> names, String chosen, String none, java.util.function.Consumer<String> then) {
+        TextView t = text(title, 23, look.ink, true);
+        LinearLayout.LayoutParams lp = size(-1, -2, 0);
+        lp.topMargin = px(18);
+        lp.bottomMargin = px(12);
+        list.addView(t, lp);
+        int across = upright() ? 4 : 6;
+        LinearLayout line = null;
+        for (int i = 0; i < names.size() || i % across > 0; i++) {
+            if (i % across == 0) {
+                if (i > 0) gap(list, 12);
+                line = box(false);
+                list.addView(line, size(-1, 72, 0));
+            } else gap(line, 12);
+            if (i >= names.size()) { line.addView(new Space(this), size(0, 1, 1)); continue; }
+            String n = names.get(i);
+            boolean on = n.equals(chosen);
+            TextView b = pill(n.isEmpty() ? none : n, on ? look.accent : look.soft, on ? look.onAccent : look.ink, v -> then.accept(n));
+            b.setPadding(px(8), 0, px(8), 0);
+            b.setSelected(on);
+            line.addView(b, size(0, -1, 1));
+        }
+    }
+
     private String obdState() {
         switch (obd.state) {
             case Obd.ON: return Lang.t("ต่อแล้ว", "Connected");
@@ -1679,17 +1860,25 @@ public class MainActivity extends Activity {
         sheet.addView(card, size(-1, 0, 1));
         if (obd.chosen()) {
             row(list, prefs.getString("obdName", "OBD2"), obdState(), pill(Lang.t("เลิกใช้", "Remove"), look.soft, look.ink, v -> obd.forget()), -2, 64);
-            String[][] rows = {{Lang.t("น้ำหล่อเย็น", "Coolant"), Lang.t("อุณหภูมิเครื่องยนต์", "Engine temperature")}, {Lang.t("น้ำมันเกียร์", "Gearbox fluid"), Lang.t("ตอนนี้อ่านได้จาก Honda บางรุ่น", "So far from some Hondas")},
-                    {Lang.t("แบตเตอรี่", "Battery"), Lang.t("วัดที่ช่อง OBD2", "Measured at the OBD2 socket")}, {Lang.t("เลขไมล์จากรถ", "Odometer from the car"), Lang.t("แตะเพื่อใช้เลขนี้ในดูแลรถ", "Tap to use it for car care")},
-                    {Lang.t("รอบเครื่อง", "Engine speed"), Lang.t("รอบต่อนาที", "Turns per minute")}, {Lang.t("ไฟเครื่องยนต์", "Check engine"), Lang.t("จำนวนโค้ดที่รถเก็บไว้ CarOps ไม่ลบโค้ด", "Codes the car has stored. CarOps never clears them")}};
-            for (int i : new int[]{0, 1, 4, 2, 5, 3}) {
-                TextView t = obdCells[i] = i != 3 ? text("", 27, look.ink, true) : pill("", look.soft, look.ink, v -> {
-                    if (obd.odo == Obd.NONE) return;
-                    setOdo(obd.odo);
+            row(list, obdCarName(), obdCarNote(), pill(obd.car().isEmpty() ? Lang.t("เลือกรถ", "Choose") : Lang.t("เปลี่ยน", "Change"), look.soft, look.ink, v -> pickCar()), -2, 64);
+            boolean on = obd.state == Obd.ON, electric = obd.charge.answers && obd.coolant == Obd.NONE;
+            for (char k : OBD_ORDER.toCharArray()) {
+                Obd.Slot s = obdSlot(k);
+                boolean missing = s != null && !s.answers && on && obd.toTry == 0; // Most cars have no drive battery. Only the gearbox is worth a line that says no.
+                if (k == 'C' ? !electric : s == null || s.possible && (k == 'G' || !missing)) obdValue(list, k);
+            }
+            for (char k : new char[]{'R', 'O', 'E'}) {
+                if (k == 'O' && !obd.odo.possible || k == 'R' && electric) continue;
+                TextView t = k != 'O' ? text("", 27, look.ink, true) : pill("", look.soft, look.ink, v -> {
+                    if (obd.odo.value() == Obd.NONE) return;
+                    setOdo(obd.odo.value());
                     say(Lang.t("ใช้เลขไมล์นี้แล้ว", "Odometer set"));
                 });
-                row(list, rows[i][0], rows[i][1], t, -2, i != 3 ? -2 : 64);
+                obdCells.put(k, t);
+                row(list, obdName(k), obdNote(k), t, -2, k != 'O' ? -2 : 64);
             }
+            if (on) row(list, Lang.t("ลองถามรถใหม่", "Ask the car again"), Lang.t("ถ้าบางค่ายังไม่ขึ้น ให้ติดเครื่องแล้วลองอีกครั้ง", "If something is missing, start the engine and try again"), pill(Lang.t("ลองใหม่", "Try again"), look.soft, look.ink, v -> obd.tryAgain()), -2, 64);
+            words(list, Lang.t("รายการรหัสของแต่ละรุ่นมาจากโครงการ OBDb (CC BY-SA 4.0) แอปอ่านค่าอย่างเดียว ไม่สั่งอะไรรถ", "The list of cars comes from the OBDb project (CC BY-SA 4.0). The app only reads and never changes anything in the car"));
             showObd();
             return;
         }

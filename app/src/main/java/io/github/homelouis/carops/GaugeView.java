@@ -28,6 +28,7 @@ final class GaugeView extends View {
     private int speed = -1;
     private boolean over;
     private String fuel, trip, tripName, drive, rpm;
+    private String warmKinds = "";
     private String[] warm;
     private android.graphics.drawable.Drawable[] icons;
     private ValueAnimator anim;
@@ -71,10 +72,11 @@ final class GaugeView extends View {
     }
 
     /** Engine speed, and the three temperatures and volts that only the bare figures show. Null hides them. */
-    void setEngine(String rpm, String[] warm) {
-        if (java.util.Objects.equals(rpm, this.rpm) && java.util.Arrays.equals(warm, this.warm)) return;
+    void setEngine(String rpm, String kinds, String[] warm) {
+        if (java.util.Objects.equals(rpm, this.rpm) && kinds.equals(warmKinds) && java.util.Arrays.equals(warm, this.warm)) return;
         this.rpm = rpm;
         this.warm = warm;
+        warmKinds = kinds;
         invalidate();
     }
 
@@ -359,7 +361,7 @@ final class GaugeView extends View {
         if (words) c.drawText(line, mid, y + 26.5f * look.u, p);
         if (warm == null) return;
         if (icons == null) icons = EngineRow.icons(getContext(), look);
-        EngineRow.draw(c, p, look, icons, warm, mid, y + high - (words ? 20 : 19) * look.u, w - 40 * look.u);
+        EngineRow.draw(c, p, look, icons, warmKinds, warm, mid, y + high - (words ? 20 : 19) * look.u, w - 40 * look.u);
     }
 
     private void figure(Canvas c, float x, String value, String name) { figure(c, x, value, name, 21, 12, 101); }

@@ -186,4 +186,4 @@ Add `-Ip ADDRESS:PORT` to connect over Wi-Fi.
 
 ## License
 
-[MIT](LICENSE). The Saira and Anuphan fonts use the SIL Open Font License. Google Maps, Waze, Spotify and YouTube belong to their owners, and CarOps is not connected to them.
+[MIT](LICENSE). The Saira and Anuphan fonts use the SIL Open Font License. The list of OBD2 questions (`app/src/main/assets/obd-cars.txt`) comes from [OBDb](https://github.com/OBDb) and stays under CC BY-SA 4.0. Google Maps, Waze, Spotify and YouTube belong to their owners, and CarOps is not connected to them.

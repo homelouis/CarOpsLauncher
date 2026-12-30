@@ -6,13 +6,16 @@ import android.graphics.Paint;
 import android.graphics.drawable.Drawable;
 import android.view.View;
 
-/** Coolant, gearbox and battery in one quiet line. On a narrow card it moves together first, and only then gets smaller. */
+/** Up to three values from the OBD2 adapter in one quiet line. On a narrow card it moves together first, and only then gets smaller. */
 final class EngineRow extends View {
-    private static final int[] ICONS = {R.drawable.ic_coolant, R.drawable.ic_gearbox, R.drawable.ic_battery};
+    /** Coolant, gearbox, volts, engine oil, charge and temperature of the drive battery: the letters of Obd. */
+    static final String KINDS = "CGVLST";
+    private static final int[] ICONS = {R.drawable.ic_coolant, R.drawable.ic_gearbox, R.drawable.ic_battery, R.drawable.ic_oil, R.drawable.ic_charge, R.drawable.ic_pack};
     static final float TEXT = 21, SIDE = 24, NEAR = 7, APART = 24;
     private final Look look;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Drawable[] icons;
+    private String kinds = "";
     private String[] values;
 
     EngineRow(Context c, Look look) {
@@ -28,14 +31,16 @@ final class EngineRow extends View {
         return d;
     }
 
-    void set(String[] values) {
-        if (java.util.Arrays.equals(values, this.values)) return;
+    /** One letter of KINDS for each value. */
+    void set(String kinds, String[] values) {
+        if (kinds.equals(this.kinds) && java.util.Arrays.equals(values, this.values)) return;
+        this.kinds = kinds;
         this.values = values;
         invalidate();
     }
 
     @Override protected void onDraw(Canvas c) {
-        if (values != null) draw(c, p, look, icons, values, getWidth() / 2f, getHeight() / 2f, getWidth());
+        if (values != null) draw(c, p, look, icons, kinds, values, getWidth() / 2f, getHeight() / 2f, getWidth());
     }
 
     static float width(Paint p, Look look, String[] values) { return width(p, look.u, values, APART); }
@@ -48,7 +53,7 @@ final class EngineRow extends View {
     }
 
     /** Around the given middle. */
-    static void draw(Canvas c, Paint p, Look look, Drawable[] icons, String[] values, float x, float y, float most) {
+    static void draw(Canvas c, Paint p, Look look, Drawable[] icons, String kinds, String[] values, float x, float y, float most) {
         float u = look.u, apart = APART, w = width(p, u, values, apart);
         if (w > most) w = width(p, u, values, apart = 11);
         if (w > most) { u *= most / w; w = most; }
@@ -57,8 +62,9 @@ final class EngineRow extends View {
         p.setColor(look.ink);
         float at = x - w / 2, side = SIDE * u;
         for (int i = 0; i < values.length; i++) {
-            icons[i].setBounds(Math.round(at), Math.round(y - side / 2), Math.round(at + side), Math.round(y + side / 2));
-            icons[i].draw(c);
+            Drawable icon = icons[KINDS.indexOf(kinds.charAt(i))];
+            icon.setBounds(Math.round(at), Math.round(y - side / 2), Math.round(at + side), Math.round(y + side / 2));
+            icon.draw(c);
             at += side + NEAR * u;
             c.drawText(values[i], at, y + 7.5f * u, p);
             at += p.measureText(values[i]) + apart * u;
