@@ -63,6 +63,14 @@
             android:exported="false"
             android:taskAffinity="io.github.homelouis.carops.probe"
             android:theme="@android:style/Theme.NoDisplay" />
+        <activity
+            android:name=".WindowTest"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:taskAffinity="io.github.homelouis.carops.window"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
         <!-- Must stay in the list of recent apps: see the class. -->
         <activity
             android:name=".Parked"

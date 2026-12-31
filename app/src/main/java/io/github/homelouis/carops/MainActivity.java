@@ -51,6 +51,7 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -81,7 +82,7 @@ public class MainActivity extends Activity {
     private static final int DRIVE_MS = 45_000;
     private static final long PICK_MS = 10_000;
     private static final int OBD_ROW = 38;
-    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5, OBD = 6, OBD_CAR = 7, DIAG = 8, CAN = 9;
+    private static final int HOME = 0, APPS = 1, SETTINGS = 2, CARE = 3, SPLIT = 4, HELP = 5, OBD = 6, OBD_CAR = 7, DIAG = 8, CAN = 9, CONTACT = 10;
     private static final int FULL = 1;
     private static final int FREEFORM = 5; // Android's windowing mode for apps in a window.
     /** Android 11, as on the Q11, does not shrink a full-screen app that is opened again with a smaller size. */
@@ -117,6 +118,7 @@ public class MainActivity extends Activity {
     private CarData car;
     private Obd obd;
     private EngineRow obdRow;
+    private EnginePanel obdPanel; // In the place of the map.
     private final java.util.Map<Character, TextView> obdCells = new java.util.HashMap<>(); // On the adapter's page.
     private String pickMake = "", pickModel; // While choosing the car. No model yet is null, "" is one that is not listed.
     private Drive drive;
@@ -204,7 +206,12 @@ public class MainActivity extends Activity {
     private int picking = -1; // Which of the two is being chosen.
     private TextView splitSpeed;
     private boolean videoTold, dragging; // dragging: the line between the two apps is being moved.
+    private boolean testing, windowGuess; // testWindow() is at work; it gave no answer, so go on without.
+    private int windowTries, windowStops;
+    private long mapAfter; // Not before this: the test window is still closing.
     private boolean leaving; // giveBack() is at work. Home stops it.
+    private int search, searches; // The number of the findMap() that is at work, or 0. Home stops it, and a new one gets another number.
+    private boolean mapLost; // It found nothing.
     private String openedApp; // Opened in full, to learn its task number when we are back.
     private int openedAfter, openedProbe;
 
@@ -341,6 +348,7 @@ public class MainActivity extends Activity {
         showAll();
         refreshWeather();
         started = true;
+        if (!windowsOn() && (prefs.contains("winTest") || prefs.contains("mapStays"))) prefs.edit().remove("winTest").remove("mapStays").apply(); // Test again when it is back on.
         if (hunt != null) huntEnds();
         if (prefs.getBoolean("parkedHome", false) || prefs.contains("updating")) prefs.edit().remove("parkedHome").remove("updating").apply(); // Home is back.
         handler.post(driving);
@@ -364,7 +372,7 @@ public class MainActivity extends Activity {
     /** We are in front again, for example after Back closed the full map. */
     @Override public void onTopResumedActivityChanged(boolean top) {
         this.top = top;
-        if (!top || !started) return;
+        if (!top || !started || search != 0) return;
         long now = SystemClock.uptimeMillis();
         // Android sometimes lifts Home over the map after a touch. Without a touch, the window went away by itself: do not loop.
         if (mapShown) { if (now - mapDockedAt < 5000 && now - touchedAt > 1500) mapWentAway(); else mapReturns = 0; }
@@ -458,11 +466,14 @@ public class MainActivity extends Activity {
         mapShown = false; // Home now lies on top of the map window.
         leftAt = 0;
         leaving = false;
+        search = 0;
         if (page == HELP && helpAway) return; // Back from Android's settings, to the next step.
         if (guide != null && (helpAway || !prefs.getString("setup", "done").equals("done"))) { checkGuide(); return; }
+        boolean asked = guide != null && page == HOME; // Opened from the map card, so go() sees no change.
         guide = null;
         guideReview = false;
         go(HOME);
+        if (asked) build();
         dockMapSoon();
     }
 
@@ -471,7 +482,7 @@ public class MainActivity extends Activity {
         else if (guide != null) backGuide();
         else if (page == SPLIT && picking >= 0 && splitApp(0) != null && splitApp(1) != null) pickFor(-1);
         else if (page == SETTINGS && section.equals("paint")) { section = "road"; build(); }
-        else if (page == OBD || page == DIAG || page == CAN) go(SETTINGS);
+        else if (page == OBD || page == DIAG || page == CAN || page == CONTACT) go(SETTINGS);
         else if (page == OBD_CAR && pickModel != null) { pickModel = null; build(); }
         else if (page == OBD_CAR) go(OBD);
         else if (page != HOME || quick) go(HOME); // Home never exits.
@@ -522,9 +533,9 @@ public class MainActivity extends Activity {
             handler.post(driving);
         }
         if (key.equals("embed") || key.equals("nav")) { // Try again.
-            prefs.edit().remove("mapGone").remove("mapStays").apply();
-            mapFails = false;
-            mapReturns = 0;
+            prefs.edit().remove("mapGone").remove("mapStays").remove("winTest").apply();
+            mapFails = windowGuess = false;
+            mapReturns = windowTries = windowStops = 0;
         }
         build();
     }
@@ -539,7 +550,7 @@ public class MainActivity extends Activity {
         boolean home = homeShown();
         String bg = background();
         boolean moving = LiveView.SCENES.contains(bg);
-        look = new Look(home ? Look.unit(w, h) : (guide != null || page == DIAG || page == CAN) && !updateShown && Look.tall(w, h) ? w / 880f : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), home, prefs.getInt("glass", 4));
+        look = new Look(home ? Look.unit(w, h) : (guide != null || page == DIAG || page == CAN || page == CONTACT) && !updateShown && Look.tall(w, h) ? w / 880f : Math.min(w / 1250f, h / 696f), wasDark || home && darkPicture(bg), home, prefs.getInt("glass", 4));
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(look.dark ? 0xFF17191C : 0xFFFBFCFD)); // Shows behind the top bar.
         // Dark icons on a light screen.
         if (Build.VERSION.SDK_INT >= 30) getWindow().getInsetsController().setSystemBarsAppearance(look.dark ? 0 : 8 | 16, 8 | 16);
@@ -554,6 +565,7 @@ public class MainActivity extends Activity {
         strip = null;
         shownOdo = odo();
         obdRow = null;
+        obdPanel = null;
         obdCells.clear();
         mapWell = null;
         wells[0] = wells[1] = null;
@@ -573,7 +585,7 @@ public class MainActivity extends Activity {
             root.addView(guidePage(), new FrameLayout.LayoutParams(-1, -1));
         } else if (page == HOME) {
             Theme theme = Theme.of(prefs.getString("theme", "now"));
-            root.addView(theme.id.equals("now") && !Look.tall(w, h) ? home() : home(theme), new FrameLayout.LayoutParams(-1, -1));
+            root.addView(theme.id.equals("now") && !Look.tall(w, h) && !mapSide().equals("off") ? home() : home(theme), new FrameLayout.LayoutParams(-1, -1));
             if (quick) root.addView(quickPanel());
             dockMapSoon();
         } else if (page == SPLIT && picking < 0) {
@@ -591,6 +603,7 @@ public class MainActivity extends Activity {
             else if (page == OBD) obdPage(sheet);
             else if (page == DIAG) diagPage(sheet);
             else if (page == CAN) canPage(sheet);
+            else if (page == CONTACT) contactPage(sheet);
             else if (page == OBD_CAR) obdCarPage(sheet);
             else carePage(sheet);
             root.addView(sheet, new FrameLayout.LayoutParams(-1, -1));
@@ -802,7 +815,10 @@ public class MainActivity extends Activity {
     private boolean locationOn() { return getSystemService(android.location.LocationManager.class).isLocationEnabled(); }
 
     /** See onCreate(): on some units the map card starts with a button. */
-    private boolean mapInCard() { return Build.VERSION.SDK_INT >= 29 && prefs.getBoolean("embed", true); }
+    private boolean mapInCard() { return Build.VERSION.SDK_INT >= 29 && prefs.getBoolean("embed", true) && mapSide().equals("map"); }
+
+    /** What the home screen has on the map's side: map, obd (values from the car) or off. */
+    private String mapSide() { return prefs.getString("mapSide", "map"); }
 
     private boolean still() { return prefs.getString("motion", "full").equals("off") || !android.animation.ValueAnimator.areAnimatorsEnabled(); }
 
@@ -1181,11 +1197,20 @@ public class MainActivity extends Activity {
     private Found checkMap() {
         if (mapApp() == null) return apps.isEmpty() ? new Found(WAIT, Lang.t("กำลังตรวจ", "Checking")) : new Found(WRONG, Lang.t("ไม่เจอแอปแผนที่ที่เลือกไว้", "The chosen map app is not here"), Lang.t("เลือก", "Choose"), () -> openGuide("map"));
         if (Build.VERSION.SDK_INT < 29) return new Found(FINE, Lang.t(mapName() + " เปิดเต็มจอ", mapName() + " opens full screen"));
+        if (!mapSide().equals("map")) return new Found(FINE, Lang.t(mapName() + " เปิดเต็มจอ ช่องแผนที่บนหน้าหลักตั้งเป็นอย่างอื่น", mapName() + " opens full screen. The home screen shows something else in the map's place"));
         if (!prefs.getBoolean("embed", true)) return new Found(FINE, Lang.t(mapName() + " เปิดเต็มจอ การ์ดแผนที่ปิดไว้ในตั้งค่า", mapName() + " opens full screen. The map card is off in Settings"));
         if (!windowsOn()) return new Found(HINT, Lang.t("ยังไม่ได้เปิดโหมดหน้าต่าง แผนที่จึงไม่ขึ้นบนหน้าหลัก", "Window mode is off, so the map does not show on the home screen"), Lang.t("วิธีเปิด", "How to"), () -> openGuide("window"));
         if (!windowsAllowed()) return new Found(HINT, Lang.t("เปิดโหมดหน้าต่างแล้ว ต้องรีสตาร์ทจอก่อน", "Window mode is on. Restart the unit first"));
         if (mapGone()) return new Found(HINT, Lang.t("จอนี้เคยปิดหน้าต่างแผนที่เอง ลองใหม่ได้", "This unit closed the map window by itself. You can try again"), Lang.t("ลองใหม่", "Try again"), () -> set("embed", true));
-        return new Found(FINE, Lang.t(mapName() + " ขึ้นบนหน้าหลักได้", mapName() + " can show on the home screen"));
+        String again = Lang.t("ลองใหม่", "Try again"), sizes = windowSizes();
+        Runnable test = () -> { set("embed", true); go(HOME); dockMapSoon(); };
+        switch (String.valueOf(windowResult())) {
+            case "fit": return new Found(FINE, Lang.t(mapName() + " ขึ้นบนหน้าหลักได้ หน้าต่างตรงขนาด", mapName() + " can show on the home screen. The window fits"));
+            case "size": return new Found(HINT, Lang.t("จอวางหน้าต่างไม่ตรงการ์ด " + sizes + " แผนที่จึงเปิดเต็มจอ", "The unit puts windows beside the card " + sizes + ", so the map opens full screen"), again, test);
+            case "cover": return new Found(HINT, Lang.t("จอย่อแอปได้ แต่ไม่ใช่หน้าต่างจริง " + sizes + " แผนที่จึงเปิดเต็มจอ", "The unit makes apps smaller, but not as real windows " + sizes + ", so the map opens full screen"), again, test);
+            case "full": return new Found(HINT, Lang.t("เปิดโหมดหน้าต่างไว้ แต่จอยังเปิดแอปเต็มจอ รีสตาร์ทจอแล้วลองใหม่", "Window mode is on, but the unit still opens apps full screen. Restart the unit and try again"), again, test);
+            default: return new Found(HINT, Lang.t("ยังไม่ได้ลองหน้าต่างของจอนี้", "Windows are not tested on this unit yet"), Lang.t("ทดสอบ", "Test"), test);
+        }
     }
 
     private Found checkMusic() {
@@ -1271,12 +1296,73 @@ public class MainActivity extends Activity {
         card.addView(scroll(list), size(-1, 0, 1));
         side.addView(card, size(-1, 0, 1));
         gap(side, 14);
-        TextView tell = text(Lang.t("ยังไม่หาย ถ่ายรูปหน้านี้ส่งมาได้ ไม่มีข้อมูลส่วนตัว", "Still stuck? Send a photo of this page. It shows nothing private"), 19, look.ink, false);
-        side.addView(tell, size(-1, -2, 0));
-        gap(side, 4);
-        side.addView(text(unitLine(), 18, look.dim, false), size(-1, -2, 0));
+        side.addView(sendRow(Lang.t("ยังไม่หาย ถ่ายรูปหน้านี้ส่งมาได้ ไม่มีข้อมูลส่วนตัว", "Still stuck? Send a photo of this page. It shows nothing private"), unitLine()), size(-1, -2, 0));
         body.addView(side, tall ? size(-1, 0, 1.45f) : size(0, -1, 1));
         sheet.addView(body, size(-1, 0, 1));
+    }
+
+    // ---- Help and contact ----
+
+    /** Under a page that is made to be photographed: what the unit is, and where to send the photo. */
+    private View sendRow(String what, String unit) {
+        LinearLayout r = box(false), words = box(true);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        for (TextView t : new TextView[]{text(what, 19, look.ink, false), text(unit, 18, look.dim, false)}) {
+            t.setSingleLine(false);
+            t.setEllipsize(null);
+            words.addView(t, size(-1, -2, 0));
+        }
+        r.addView(words, size(0, -2, 1));
+        gap(r, 20);
+        r.addView(pill(Lang.t("ส่งที่ไหน", "Where to send"), look.soft, look.ink, v -> go(CONTACT)), size(-2, 60, 0));
+        return r;
+    }
+
+    /** Codes for the phone: most units have no account to write from, and typing in a car is no fun. */
+    private void contactPage(LinearLayout sheet) {
+        boolean tall = upright();
+        header(sheet, Lang.t("ช่วยเหลือและติดต่อ", "Help and contact"));
+        LinearLayout both = box(tall);
+        both.addView(contact(R.drawable.qr_line, "LINE", Lang.t("สแกนเพื่อแอดเพื่อน แล้วส่งรูปและถามในแชทได้เลย", "Scan to add us as a friend, then send photos and ask in the chat"), "@747kvxqz"), tall ? size(-1, 0, 1) : size(0, -1, 1));
+        gap(both, 24);
+        both.addView(contact(R.drawable.qr_github, "GitHub", Lang.t("คำถามที่พบบ่อย แจ้งปัญหา โค้ด และเลี้ยงกาแฟคนทำ", "Answers, problem reports, the code, and a coffee for the developer"), "github.com/homelouis/CarOpsLauncher"), tall ? size(-1, 0, 1) : size(0, -1, 1));
+        sheet.addView(both, size(-1, 0, 1));
+        gap(sheet, 20);
+        LinearLayout r = box(false), words = box(true);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        for (TextView t : new TextView[]{text(Lang.t("เล่าว่าเจออะไร บอกรุ่นรถและรุ่นจอ แล้วแนบรูปหน้า ตรวจเครื่อง มาด้วย", "Say what happened, with the models of the car and the unit, and add a photo of System check"), 20, look.ink, false), text(unitLine(), 18, look.dim, false)}) {
+            t.setSingleLine(false);
+            t.setEllipsize(null);
+            words.addView(t, size(-1, -2, 0));
+        }
+        r.addView(words, size(0, -2, 1));
+        gap(r, 20);
+        r.addView(pill(Lang.t("ตรวจเครื่อง", "System check"), look.accent, look.onAccent, v -> openDiag()), size(-2, 64, 0));
+        sheet.addView(r, size(-1, -2, 0));
+    }
+
+    private View contact(int code, String name, String what, String address) {
+        LinearLayout c = box(false), words = box(true);
+        c.setGravity(Gravity.CENTER_VERTICAL);
+        c.setPadding(px(28), px(24), px(28), px(24));
+        backdrop.applyGlass(c, 30, 0);
+        ImageView qr = new ImageView(this);
+        qr.setImageResource(code);
+        qr.setBackground(round(0xFFFFFFFF, 18)); // Phones read dark on light, also at night.
+        qr.setContentDescription(Lang.t("คิวอาร์ไปที่ ", "QR code to ") + address);
+        c.addView(qr, size(264, 264, 0));
+        gap(c, 26);
+        words.addView(text(name, 28, look.ink, true));
+        gap(words, 8);
+        for (TextView t : new TextView[]{text(what, 21, look.ink, false), text(address.replace("/", "/\u200B"), 19, look.dim, false)}) {
+            t.setSingleLine(false);
+            t.setEllipsize(null);
+            t.setLineSpacing(0, 1.14f);
+            words.addView(t, size(-1, -2, 0));
+            gap(words, 10);
+        }
+        c.addView(words, size(0, -2, 1));
+        return c;
     }
 
     private void installUpdate() {
@@ -1298,7 +1384,7 @@ public class MainActivity extends Activity {
      * come back only with access to notifications and while an app of the system itself can be seen, so put one behind the question.
      */
     private void pageBehind() {
-        if (!OLD_WINDOWS || Build.VERSION.SDK_INT < 29 || !listening || !canDock() || mapTask() == 0) return;
+        if (!OLD_WINDOWS || Build.VERSION.SDK_INT < 29 || !listening || !windowsAllowed() || !windowFits() || mapTask() == 0) return;
         try {
             startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
             behind = true;
@@ -1367,7 +1453,7 @@ public class MainActivity extends Activity {
         LinearLayout all = box(false);
         all.setPadding(px(28), px(8), px(28), px(24));
         float spare = Math.max(0, root.getWidth() / look.u - 1250); // On a long screen the map gets more than half of it, not all for the music.
-        all.addView(mapCard(664), size(Math.round(330 + spare * .6f), -1, 0));
+        all.addView(sideCard(664), size(Math.round(330 + spare * .6f), -1, 0));
         gap(all, 20);
 
         LinearLayout right = box(true);
@@ -1422,7 +1508,7 @@ public class MainActivity extends Activity {
         FrameLayout all = new FrameLayout(this);
         boolean tall = upright();
         float high = root.getHeight() / look.u, kx = tall ? 1 : root.getWidth() / look.u / 1250, ky = tall ? 1 : high / 696;
-        List<Theme.Box> boxes = tall ? theme.tall(high) : theme.boxes;
+        List<Theme.Box> boxes = mapSide().equals("off") ? theme.noMap(tall, high) : tall ? theme.tall(high) : theme.boxes;
         boolean weather = false;
         float barTop = 0, grow = 0;
         for (Theme.Box b : boxes) {
@@ -1439,7 +1525,7 @@ public class MainActivity extends Activity {
             float give = above ? (barTop - grow) / barTop : 1, w = b.w * kx, h = (bar ? b.h + grow : b.h * give) * ky;
             boolean stage = above && b.bare && b.part.equals("music") && b.h > 150; // It lies under the sound wave of the background, which stays where it is.
             if (stage) h = (b.h - Math.max(0, grow - 16)) * ky;
-            View v = b.part.equals("map") ? mapCard(h) : b.part.equals("gauge") ? gaugeCard(h, b.bare) : b.part.equals("clock") ? clockCard(w, h, b.bare, weather)
+            View v = b.part.equals("map") ? sideCard(h) : b.part.equals("gauge") ? gaugeCard(h, b.bare) : b.part.equals("clock") ? clockCard(w, h, b.bare, weather)
                     : b.part.equals("weather") ? weatherCard(w) : b.part.equals("music") ? holdMusic(b.bare ? h > 150 ? musicStage() : musicLine() : musicCard(w, h), w, h) : dock(b.h > 160 ? 2 : 1, b.bare, w);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(w), px(h));
             lp.leftMargin = px(b.x(left(), tall ? 800 : 1250) * kx);
@@ -1481,6 +1567,34 @@ public class MainActivity extends Activity {
         return c;
     }
 
+    /** Window mode is on, but Android needs a restart for it. */
+    private boolean mapWaits() { return mapInCard() && windowsOn() && !windowsAllowed(); }
+
+    private View sideCard(float h) { return mapSide().equals("obd") ? obdCard(h) : mapCard(h); }
+
+    /** Values from the car in the place of the map, and a way to the map. */
+    private View obdCard(float h) {
+        LinearLayout card = box(true);
+        card.setPadding(px(12), px(12), px(12), px(12));
+        backdrop.applyGlass(card, 30, 0);
+        obdPanel = new EnginePanel(this, look);
+        press(obdPanel, 0, 20, v -> go(OBD));
+        obdPanel.setOnLongClickListener(v -> { section = "map"; go(SETTINGS); return true; });
+        card.addView(obdPanel, size(-1, 0, 1));
+        if (h > 300 && getPackageManager().getLaunchIntentForPackage(mapPackage()) != null) {
+            gap(card, 12);
+            LinearLayout go = box(false);
+            go.setGravity(Gravity.CENTER);
+            press(go, look.soft, 22, v -> openMaps());
+            go.addView(icon(R.drawable.ic_arrow, look.accent), size(26, 26, 0));
+            gap(go, 12);
+            go.addView(text(Lang.t("เปิดแผนที่", "Open map"), 21, look.ink, true));
+            card.addView(go, size(-1, 64, 0));
+        }
+        showObd();
+        return card;
+    }
+
     private View mapCard(float h) {
         boolean docked = canDock() && getPackageManager().getLaunchIntentForPackage(mapPackage()) != null; // The map itself fills the card.
         float room = h - (docked ? 24 : 108);
@@ -1513,6 +1627,13 @@ public class MainActivity extends Activity {
         card.addView(body, size(-1, 0, 1));
         if (docked) return card;
         gap(card, 12);
+        if (h > 420 && mapInCard() && !windowsOn() && mapApp() != null) {
+            TextView here = text(Lang.t("แสดงแผนที่ตรงนี้", "Show the map here"), 20, look.ink, false);
+            here.setGravity(Gravity.CENTER);
+            press(here, look.soft, 22, v -> openGuide("window"));
+            card.addView(here, size(-1, 64, 0));
+            gap(card, 12);
+        }
         LinearLayout go = box(false);
         go.setGravity(Gravity.CENTER);
         press(go, look.accent, 22, v -> openMaps());
@@ -1542,13 +1663,14 @@ public class MainActivity extends Activity {
         words.addView(wxRange);
         wxDust = text("", 19, look.ink, false);
         words.addView(wxDust);
-        card.setOnClickListener(v -> tellDust());
+        card.setOnClickListener(v -> { if (weatherKnown()) tellDust(); else openDiag(); });
         card.addView(words, size(0, -2, 1));
         return card;
     }
 
     private View gaugeCard(float height, boolean bare) {
-        if (obd.chosen() && !bare) height -= OBD_ROW + 8;
+        boolean row = obd.chosen() && !bare && !mapSide().equals("obd"); // The card in the map's place has them all.
+        if (row) height -= OBD_ROW + 8;
         LinearLayout card = box(true);
         if (!bare) {
             card.setPadding(px(20), px(height > 300 ? 16 : 10), px(20), px(height > 300 ? 16 : 6));
@@ -1557,6 +1679,7 @@ public class MainActivity extends Activity {
         String dial = prefs.getString("dial", AUTO);
         gauge = new GaugeView(this, look, bare, dial.equals(AUTO) ? Theme.of(prefs.getString("theme", "now")).dial() : dial);
         gauge.setOnClickListener(v -> {
+            if (drive.speed < 0 && (car.trip < 0 || !drive.allowed() || !locationOn())) { openDiag(); return; } // It says that there is no GPS. Here is why.
             if (car.trip < 0) return;
             prefs.edit().putInt("meter", (prefs.getInt("meter", 0) + 1) % 3).apply();
             showCar();
@@ -1587,7 +1710,7 @@ public class MainActivity extends Activity {
             scene.dialX = 640 - 640 * root.getWidth() / look.u / 1250 + x / look.u;
             scene.dialY = 750 - (root.getHeight() - y) / look.u;
         }));
-        if (obd.chosen() && !bare) { // Lying on a picture, the dial has them in its own frame.
+        if (row) { // Lying on a picture, the dial has them in its own frame.
             LinearLayout.LayoutParams lp = size(-1, OBD_ROW, 0);
             lp.topMargin = px(8);
             obdRow = new EngineRow(this, look);
@@ -1640,20 +1763,43 @@ public class MainActivity extends Activity {
     }
 
     private void showObd() {
-        String kinds = obd.known() ? obdShown() : "";
+        if (obdPanel != null) fillPanel();
+        String kinds = obd.known() && !mapSide().equals("obd") ? obdShown() : "";
         String[] values = new String[kinds.length()];
         StringBuilder said = new StringBuilder();
         for (int i = 0; i < values.length; i++) {
             values[i] = obdText(kinds.charAt(i));
             said.append(i > 0 ? ", " : "").append(obdName(kinds.charAt(i))).append(' ').append(values[i]);
         }
-        if (gauge != null) gauge.setEngine(obd.rpm == Obd.NONE ? null : obdText('R'), kinds, kinds.isEmpty() ? null : values);
+        if (gauge != null) gauge.setEngine(obd.rpm == Obd.NONE || mapSide().equals("obd") ? null : obdText('R'), kinds, kinds.isEmpty() ? null : values);
         if (obdRow != null) {
             obdRow.setVisibility(kinds.isEmpty() ? View.GONE : View.VISIBLE);
             obdRow.set(kinds, values);
             obdRow.setContentDescription(said);
         }
         for (java.util.Map.Entry<Character, TextView> c : obdCells.entrySet()) c.getValue().setText(obdText(c.getKey()));
+    }
+
+    /** Everything the car answers. A value on trial only if the driver chose it. */
+    private void fillPanel() {
+        if (!obd.chosen()) obdPanel.say(Lang.t("ข้อมูลจากรถ", "Car data"), Lang.t("แตะเพื่อเชื่อมกล่อง OBD2", "Tap to connect an OBD2 adapter"));
+        else obdPanel.say(obd.state == Obd.ON ? Lang.t("รอค่าจากรถ", "Waiting for the car") : Lang.t("กล่อง OBD2", "OBD2 adapter"), obd.state == Obd.ON ? Lang.t("สตาร์ทรถเพื่อดูค่า", "Start the engine to see values") : obdState());
+        String own = prefs.getString("obdShow", "");
+        StringBuilder kinds = new StringBuilder(), said = new StringBuilder();
+        List<String> names = new ArrayList<>(), values = new ArrayList<>();
+        boolean on = obd.known();
+        for (char k : EnginePanel.KINDS.toCharArray()) {
+            Obd.Slot s = obdSlot(k);
+            String v = obdText(k);
+            if (!on || v.equals("--") && (s == null || !s.answers) || s != null && s.trial && own.indexOf(k) < 0) continue;
+            kinds.append(k);
+            names.add(k == 'S' ? Lang.t("แบตขับเคลื่อน", "Drive battery") : k == 'T' ? Lang.t("ความร้อนแบต", "Battery heat") : k == 'O' ? Lang.t("เลขไมล์", "Odometer") : k == 'V' ? Lang.t("แบตเตอรี่", "Battery") : obdName(k));
+            values.add(v);
+            said.append(names.get(names.size() - 1)).append(' ').append(v).append(", ");
+        }
+        if (on && obd.rpm != Obd.NONE) said.append(obdName('R')).append(' ').append(obdText('R'));
+        obdPanel.set(on ? obd.rpm : Obd.NONE, kinds.toString(), names.toArray(new String[0]), values.toArray(new String[0]));
+        obdPanel.setContentDescription(said.length() > 0 ? said : Lang.t("ข้อมูลจากรถ", "Car data"));
     }
 
     private void obdChanged() {
@@ -1938,29 +2084,53 @@ public class MainActivity extends Activity {
         head.addView(text(Lang.t("ทางลัด", "Shortcuts"), 27, look.ink, true), size(0, -2, 1));
         head.addView(pill(Lang.t("ปิด", "Close"), look.soft, look.ink, v -> { quick = false; build(); }), size(-2, 52, 0));
         p.addView(head, size(-1, -2, 0));
-        gap(p, 16);
+        int space = update == null ? 16 : 12;
+        gap(p, space);
         if (update != null) {
             p.addView(pill(Lang.t("มีเวอร์ชันใหม่ กดเพื่ออัปเดต", "New version. Tap to update"), look.accent, look.onAccent, v -> showUpdate()), size(-1, 60, 0));
-            gap(p, 16);
+            gap(p, space);
         }
+        p.addView(mapSideRow(), size(-1, 66, 0));
+        gap(p, space);
         p.addView(segments("mode", "auto", true, "light", Lang.t("สว่าง", "Light"), "dark", Lang.t("มืด", "Dark"), "auto", Lang.t("อัตโนมัติ", "Auto")), size(-1, 66, 0));
-        gap(p, 16);
-        p.addView(pill(Lang.t("เปลี่ยนธีม รถ และพื้นหลัง", "Change theme, car and background"), look.soft, look.ink, v -> { section = "theme"; go(SETTINGS); }), size(-1, 60, 0));
-        gap(p, 16);
+        gap(p, space);
         p.addView(sliderRow(Lang.t("ความสว่างจอ", "Brightness"), brightness()), size(-1, 56, 0));
         gap(p, 8);
         p.addView(sliderRow(Lang.t("ความทึบกระจก", "Glass opacity"), glassSlider()), size(-1, 56, 0));
-        gap(p, 16);
-        LinearLayout two = box(false);
-        two.addView(pill(Lang.t("แบ่งจอ", "Split screen"), look.soft, look.ink, v -> openSplit()), size(0, -1, 1));
-        gap(two, 12);
-        two.addView(pill(Lang.t("ตั้งค่ารถ", "Car settings"), look.soft, look.ink, v -> openCarSettings()), size(0, -1, 1));
-        p.addView(two, size(-1, 60, 0));
+        gap(p, space);
+        LinearLayout more = box(false);
+        View[] buttons = {pill(Lang.t("เปลี่ยนธีม", "Themes"), look.soft, look.ink, v -> { section = "theme"; go(SETTINGS); }), pill(Lang.t("แบ่งจอ", "Split"), look.soft, look.ink, v -> openSplit()),
+                pill(Lang.t("ตั้งค่ารถ", "Car"), look.soft, look.ink, v -> openCarSettings())};
+        for (View b : buttons) {
+            if (more.getChildCount() > 0) gap(more, 12);
+            b.setPadding(px(6), 0, px(6), 0);
+            more.addView(b, size(0, -1, 1));
+        }
+        p.addView(more, size(-1, 60, 0));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(500), -2, (left() ? Gravity.START : Gravity.END) | Gravity.BOTTOM);
         lp.setMargins(px(28), 0, px(28), px(140));
         cover.addView(p, lp);
         cover.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         return cover;
+    }
+
+    /** What the map's side shows, one tap from the home screen. The panel closes so that the driver sees it. */
+    private View mapSideRow() {
+        LinearLayout row = box(false);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(text(Lang.t("ฝั่งแผนที่", "Map side"), 20, look.ink, false), size(150, -2, 0));
+        LinearLayout l = segmentBox();
+        String[] all = {"map", Lang.t("แผนที่", "Map"), "obd", Lang.t("ค่ารถ", "Car data"), "off", Lang.t("ซ่อน", "Hide")};
+        for (int i = 0; i < all.length; i += 2) {
+            String value = all[i];
+            segment(l, all[i + 1], value.equals(mapSide()), true, v -> {
+                quick = false;
+                if (mapShown && !value.equals("map")) coverMap(); // Its window lies over the home screen.
+                set("mapSide", value);
+            });
+        }
+        row.addView(l, size(0, -1, 1));
+        return row;
     }
 
     private void appsPage(LinearLayout sheet) {
@@ -1979,6 +2149,7 @@ public class MainActivity extends Activity {
 
     private void openSplit() {
         if (!windowsAllowed()) { help(false); return; }
+        if ("full".equals(windowResult()) || "cover".equals(windowResult())) { say(Lang.t("หน้าต่างยังใช้ไม่ได้บนจอนี้ ลองรีสตาร์ทจอ", "Windows do not work on this unit yet. Try restarting it")); return; }
         if (page != SPLIT) mapFails = false;
         picking = splitApp(0) == null ? 0 : splitApp(1) == null ? 1 : -1;
         go(SPLIT);
@@ -2302,12 +2473,19 @@ public class MainActivity extends Activity {
         step(list, 3, false, Lang.t("เปิดสวิตช์อีกครั้ง", "Turn on the switch again"), Lang.t("รอบนี้จะเปิดได้", "This time it works"), access);
     }
 
+    /** Android's settings scroll to this row and light it up. Older or changed ones just open the page. */
+    private static Intent rowOf(String page, String key) {
+        Bundle b = new Bundle();
+        b.putString(":settings:fragment_args_key", key);
+        return new Intent(page).putExtra(":settings:fragment_args_key", key).putExtra(":settings:show_fragment_args", b);
+    }
+
     private void windowSteps(LinearLayout list) {
         boolean windows = windowsOn(), maker = windows || Settings.Global.getInt(getContentResolver(), Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1;
         if (!windows) prefs.edit().putInt("windowsOffIn", boot()).apply(); // Until the restart in step 3 Android puts windows in the wrong place.
         if (guide == null) words(list, Lang.t("ใช้แสดงแผนที่ในการ์ดและแบ่งจอ ทำครั้งเดียว", "For the map in its card and for split screen. You do this once"));
-        step(list, 1, maker, Lang.t("เปิดตัวเลือกสำหรับนักพัฒนา", "Turn on Developer options"), Lang.t("เลื่อนลงไปแตะ \"หมายเลขบิลด์\" ติดกัน 7 ครั้ง ถ้าเครื่องถามรหัส ให้ถามร้านที่ติดตั้ง", "Scroll down and tap \"Build number\" 7 times. If the unit asks for a password, ask the shop that installed it"), new Intent(Settings.ACTION_DEVICE_INFO_SETTINGS));
-        step(list, 2, windows, Lang.t("เปิดหน้าต่างรูปแบบอิสระ", "Turn on freeform windows"), Lang.t("เปิดสวิตช์ \"เปิดใช้หน้าต่างรูปแบบอิสระ\" ใกล้ล่างสุดของหน้า", "Turn on \"Enable freeform windows\", near the bottom of the page"), maker ? new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) : null);
+        step(list, 1, maker, Lang.t("เปิดตัวเลือกสำหรับนักพัฒนา", "Turn on Developer options"), Lang.t("แตะ \"หมายเลขบิลด์\" 7 ครั้ง แล้วกดย้อนกลับ ถ้าไม่เห็น เลื่อนลงสุด ถ้าเครื่องถามรหัส ให้ถามร้านที่ติดตั้ง", "Tap \"Build number\" 7 times, then press Back. Not there? Scroll to the end. If it asks for a password, ask the shop that installed the unit"), rowOf(Settings.ACTION_DEVICE_INFO_SETTINGS, "build_number"));
+        step(list, 2, windows, Lang.t("เปิดหน้าต่างรูปแบบอิสระ", "Turn on freeform windows"), Lang.t("เปิดสวิตช์ \"เปิดใช้หน้าต่างรูปแบบอิสระ\" แล้วกดย้อนกลับ ถ้าไม่เห็น ค่อย ๆ เลื่อนหา", "Turn on \"Enable freeform windows\", then press Back. Not there? Scroll down slowly"), maker ? rowOf(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, "enable_freeform_support") : null);
         step(list, 3, false, Lang.t("รีสตาร์ทจอ", "Restart the unit"), Lang.t("กดรีสตาร์ทที่ตัวเครื่อง แค่ดับรถอาจไม่พอ", "Use the unit's own restart. Turning the car off may not be enough"), null);
         words(list, Lang.t("ถ้าทำไม่ได้ CarOps ยังใช้ได้ แผนที่และแอปอื่นจะเปิดเต็มจอ", "If this does not work, you can still use CarOps. The map and other apps open full screen"));
     }
@@ -2401,11 +2579,7 @@ public class MainActivity extends Activity {
         }
         row(list, Lang.t("กล่อง OBD2", "OBD2 adapter"), obd.chosen() ? obdState() : Lang.t("ความร้อน รอบเครื่อง และแบตเตอรี่", "Temperatures, engine speed and battery"), pill(obd.chosen() ? Lang.t("ดู", "View") : Lang.t("ตั้งค่า", "Set up"), look.soft, look.ink, v -> go(OBD)), -2, 64);
         gap(side, 14);
-        side.addView(text(Lang.t("อ่านอย่างเดียว ไม่สั่งอะไรรถ รูปหน้านี้ไม่มีข้อมูลส่วนตัว", "Only reads, never controls the car. This page shows nothing private"), 19, look.ink, false), size(-1, -2, 0));
-        gap(side, 4);
-        TextView unit = text((state >= CarData.WAITING ? "CAN " + CarBox.number(car.code) + "   " : "") + unitLine(), 18, look.dim, false);
-        unit.setSingleLine(false);
-        side.addView(unit, size(-1, -2, 0));
+        side.addView(sendRow(Lang.t("อ่านอย่างเดียว ไม่สั่งอะไรรถ รูปหน้านี้ไม่มีข้อมูลส่วนตัว", "Only reads, never controls the car. This page shows nothing private"), (state >= CarData.WAITING ? "CAN " + CarBox.number(car.code) + "   " : "") + unitLine()), size(-1, -2, 0));
         body.addView(side, tall ? size(-1, 0, 1.45f) : size(0, -1, 1));
         sheet.addView(body, size(-1, 0, 1));
     }
@@ -2682,7 +2856,7 @@ public class MainActivity extends Activity {
         LinearLayout nav = box(true);
         for (String[] s : sections) {
             boolean on = s[0].equals(section) || s[0].equals("road") && section.equals("paint");
-            TextView t = pill(s[1], on ? look.accent : 0, on ? look.onAccent : look.ink, v -> { section = s[0]; build(); });
+            TextView t = pill(s[1], on ? look.accent : 0, on ? look.onAccent : look.ink, v -> { section = s[0]; make = ""; build(); });
             t.setGravity(Gravity.CENTER_VERTICAL);
             t.setSelected(on);
             LinearLayout.LayoutParams lp = upright() ? size(-1, 84, 0) : size(-1, 0, 1);
@@ -2739,7 +2913,9 @@ public class MainActivity extends Activity {
                 break;
             case "map":
                 row(c, Lang.t("แอปแผนที่", "Map app"), mapName(), pill(Lang.t("เลือกแอป", "Choose app"), look.soft, look.ink, v -> { slot = MAP_SLOT; section = "apps"; build(); }), -2, 64);
-                row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), mapGone() ? Lang.t("เครื่องนี้ปิดหน้าต่างแผนที่เอง ปิดแล้วเปิดสวิตช์เพื่อลองใหม่", "This unit closes the map window. Turn off and on to try again") : windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอเมื่อแตะการ์ด", "If off, tapping the card opens the map full screen") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"),
+                row(c, Lang.t("ฝั่งแผนที่บนหน้าหลัก", "The map's side of the home screen"), mapSide().equals("obd") ? Lang.t("แสดงค่าจากกล่อง OBD2 แผนที่เปิดเต็มจอ", "The map opens full screen") : mapSide().equals("off") ? Lang.t("ส่วนอื่นขยายแทน เปิดแผนที่ได้จากหน้าแอป", "Open the map from the apps page") : Lang.t("แสดงแผนที่ ค่าจากรถ หรือซ่อน", "Map, car data or nothing"),
+                        segments("mapSide", "map", false, "map", Lang.t("แผนที่", "Map"), "obd", Lang.t("ค่าจากรถ OBD2", "Car data (OBD2)"), "off", Lang.t("ซ่อน", "Hide")), -2, 66);
+                if (mapSide().equals("map")) row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), mapGone() ? Lang.t("เครื่องนี้ปิดหน้าต่างแผนที่เอง ปิดแล้วเปิดสวิตช์เพื่อลองใหม่", "This unit closes the map window. Turn off and on to try again") : windowsAllowed() && !windowFits() ? Lang.t("หน้าต่างของจอนี้ไม่พอดีการ์ด ดูเหตุผลที่ ระบบ > ตรวจเครื่อง", "Windows do not fit the card on this unit. See System > System check") : windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอเมื่อแตะการ์ด", "If off, tapping the card opens the map full screen") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"),
                         windowsAllowed() ? toggle("embed") : pill(Lang.t("วิธีเปิด", "How to"), look.soft, look.ink, v -> help(false)), windowsAllowed() ? 104 : -2, windowsAllowed() ? 60 : 64);
                 row(c, Lang.t("แสดงอากาศ", "Show weather"), Lang.t("ส่งตำแหน่งโดยประมาณไปที่ Open-Meteo", "Sends your approximate location to Open-Meteo"), toggle("wx"), 104, 60);
                 row(c, Lang.t("แสดงค่าฝุ่น PM2.5", "Show PM2.5 dust"), Dust.known(prefs) ? Dust.value(prefs) + " " + Dust.text(prefs) + ", " + Dust.source(prefs) : Lang.t("เฉลี่ย 24 ชม. จากสถานีวัดของ Air4Thai ที่ใกล้รถที่สุด", "24-hour average from the nearest Air4Thai station"), toggle("pm"), 104, 60);
@@ -2751,6 +2927,7 @@ public class MainActivity extends Activity {
                 row(c, Lang.t("เวอร์ชัน", "Version"), Update.current(this) + (update == null ? "" : Lang.t(" มีเวอร์ชันใหม่ ", ", new: ") + update.version), pill(update == null ? Lang.t("ตรวจอัปเดต", "Check for updates") : Lang.t("อัปเดต", "Update"), update == null ? look.soft : look.accent, update == null ? look.ink : look.onAccent, v -> checkUpdate(true)), -2, 64);
                 row(c, Lang.t("ตัวช่วยตั้งค่า", "Setup guide"), Lang.t("หน้าหลัก แผนที่ เพลง และสิทธิ์ต่าง ๆ", "Home screen, map, music and permissions"), pill(Lang.t("เปิด", "Open"), look.soft, look.ink, v -> openGuide("end")), -2, 64);
                 row(c, Lang.t("ตรวจเครื่อง", "System check"), Lang.t("GPS ไม่ขึ้น แผนที่หาย เพลงไม่ทำงาน เริ่มที่นี่", "No GPS, no map or no music? Start here"), pill(Lang.t("ตรวจ", "Check"), look.soft, look.ink, v -> openDiag()), -2, 64);
+                row(c, Lang.t("ช่วยเหลือและติดต่อ", "Help and contact"), Lang.t("ถามคนทำ แจ้งปัญหา ดูโค้ด", "Ask the developer, report a problem, see the code"), pill(Lang.t("เปิด", "Open"), look.soft, look.ink, v -> go(CONTACT)), -2, 64);
                 row(c, Lang.t("ตำแหน่ง", "Location"), drive.allowed() ? Lang.t("เปิดสิทธิ์แล้ว", "Allowed") : Lang.t("ใช้กับความเร็วและอากาศ", "Used for speed and weather"), pill(drive.allowed() ? Lang.t("ดูสิทธิ์", "View") : Lang.t("เปิดสิทธิ์", "Allow"), look.soft, look.ink, v -> {
                     if (drive.allowed()) open(appDetails()); else askLocation();
                 }), -2, 64);
@@ -3043,7 +3220,7 @@ public class MainActivity extends Activity {
                 if (on) ring.setStroke(px(4), look.accent);
                 frame.setBackground(ring);
                 frame.setPadding(px(6), px(6), px(6), px(6));
-                Theme.Thumb pic = new Theme.Thumb(this, t, thumb(t.background), look, left());
+                Theme.Thumb pic = new Theme.Thumb(this, t, thumb(t.background), look, left(), mapSide());
                 pic.setBackground(round(look.soft, 18));
                 pic.setClipToOutline(true);
                 frame.addView(pic, new FrameLayout.LayoutParams(-1, -1));
@@ -3066,39 +3243,71 @@ public class MainActivity extends Activity {
         row(c, Lang.t("พื้นหลังเคลื่อนไหว", "Moving background"), Lang.t("เบาๆ จะขยับช้าลงและไม่มีฟ้าแลบ", "Gentle is slower and has no lightning"), motion(), -2, 66);
     }
 
+    /** The cars to choose from: a make, then id and name of each of its cars, oldest first where there are several of one model. */
+    private static final String[][] MAKES = {
+            {"Honda", "civicfd", "Civic FD", "civicfb", "Civic FB", "civic", "Civic FC", "civicfe", "Civic FE", "city", "City", "jazz", "Jazz", "hrv", "HR-V", "crv", "CR-V", "ev", "Honda e"},
+            {"Toyota", "camry09", "Camry 2009", "camry12", "Camry 2012", "camry18", "Camry 2018", "camry24", "Camry 2024", "ativ", "Yaris Ativ", "cross", "Corolla Cross", "yaris", "Yaris Cross", "fortuner", "Fortuner", "estima12", "Estima 2012", "estima18", "Estima 2018"},
+            {"Mitsubishi", "pajero", "Pajero Sport", "triton", "Triton"}, {"Nissan", "tiida", "Tiida"}, {"Mazda", "suv", "CX-5"}, {"Suzuki", "swift", "Swift"},
+            {"Ford", "pickup", "Ranger Raptor"}, {"ORA", "goodcat", "Good Cat"}, {null, "sport", null}};
+    private String make = ""; // The make whose cars are showing. Empty: that of the chosen car.
+
+    private static String makeOf(String car) {
+        for (String[] m : MAKES) for (int i = 1; i < m.length; i += 2) if (m[i].equals(car)) return String.valueOf(m[0]);
+        return "Honda";
+    }
+
     private void roadSettings(LinearLayout c) {
         LinearLayout list = box(true);
         c.addView(scroll(list), size(-1, 0, 1));
-        String[] names = {"Civic", "City", "Jazz", "HR-V", "CR-V", "Yaris Ativ", "Corolla Cross", "Yaris Cross", "Fortuner", "Estima 2012", "Estima 2018",
-                "Pajero Sport", "Triton", "Tiida", "Swift", "ORA Good Cat", "SUV", Lang.t("กระบะ", "Pickup"), Lang.t("รถไฟฟ้า", "Electric"), Lang.t("สปอร์ต", "Sports")};
         String[] colours = {"grey", "white", "black", "red", "blue"}, said = {Lang.t("เทา", "Grey"), Lang.t("ขาว", "White"), Lang.t("ดำ", "Black"), Lang.t("แดง", "Red"), Lang.t("น้ำเงิน", "Blue")};
         int[] paint = {0xFF7D848B, 0xFFEEF0F1, 0xFF15181B, 0xFFA3141C, 0xFF1D4F9E};
         String car = prefs.getString("car", "civic"), colour = prefs.getString("carColour", "grey");
+        if (make.isEmpty()) make = makeOf(car);
+        LinearLayout tabs = segmentBox();
+        String[] cars = MAKES[0];
+        for (String[] m : MAKES) {
+            String id = String.valueOf(m[0]);
+            if (id.equals(make)) cars = m;
+            segment(tabs, m[0] == null ? Lang.t("อื่นๆ", "Other") : m[0], id.equals(make), false, v -> { make = id; build(); });
+        }
+        HorizontalScrollView makes = new HorizontalScrollView(this); // A narrow window shows part of them.
+        makes.setHorizontalScrollBarEnabled(false);
+        makes.setHorizontalFadingEdgeEnabled(true);
+        makes.setFadingEdgeLength(px(70));
+        makes.setClipToOutline(true);
+        makes.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View v, Outline o) { o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), px(33)); }
+        });
+        makes.addView(tabs, new FrameLayout.LayoutParams(-2, px(66)));
+        list.addView(makes, size(-1, 66, 0));
+        makes.post(() -> { for (int i = 0; i < tabs.getChildCount(); i++) if (tabs.getChildAt(i).isSelected()) makes.scrollTo(tabs.getChildAt(i).getLeft() - px(60), 0); });
+        gap(list, 14);
         LinearLayout line = null;
-        for (int i = 0; i < names.length; i++) {
+        int n = cars.length / 2;
+        for (int i = 0; i < n; i++) {
             if (i % 5 == 0) {
                 if (i > 0) gap(list, 12);
                 line = box(false);
                 list.addView(line, size(-1, 132, 0));
             }
-            String id = LiveView.CARS.get(i);
+            String id = cars[1 + 2 * i], name = cars[2 + 2 * i] == null ? Lang.t("สปอร์ต", "Sports car") : cars[2 + 2 * i];
             boolean on = id.equals(car);
             LinearLayout chip = box(true);
             chip.setGravity(Gravity.CENTER);
             ImageView pic = new ImageView(this);
             pic.setImageBitmap(thumb("car-" + id));
             chip.addView(pic, size(-1, 0, 1));
-            TextView t = text(names[i], 19, on ? look.onAccent : look.ink, on);
+            TextView t = text(name, 19, on ? look.onAccent : look.ink, on);
             t.setGravity(Gravity.CENTER);
             chip.addView(t, size(-1, -2, 0));
             chip.setPadding(px(8), px(8), px(8), px(10));
             press(chip, on ? look.accent : look.soft, 24, v -> set("car", id));
             chip.setSelected(on);
-            chip.setContentDescription(names[i]);
+            chip.setContentDescription((cars[0] == null ? "" : cars[0] + " ") + name);
             if (i % 5 > 0) gap(line, 12);
             line.addView(chip, size(0, -1, 1));
         }
-        for (int i = names.length; i % 5 > 0; i++) { // Keeps the last row's cars as wide as the others.
+        for (int i = n; i % 5 > 0; i++) { // Keeps every car as wide as the others.
             gap(line, 12);
             line.addView(new Space(this), size(0, 1, 1));
         }
@@ -3706,7 +3915,71 @@ public class MainActivity extends Activity {
                 || getPackageManager().hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT);
     }
 
-    private boolean canDock() { return windowsAllowed() && !mapFails && prefs.getBoolean("embed", true); }
+    private boolean canDock() { return windowsAllowed() && windowFits() && !mapFails && mapInCard(); }
+
+    /** fit: a window of the right size. size: a window somewhere else. cover: smaller, yet a full-screen app to Android. full: no window. null: not known. */
+    private String windowResult() {
+        if (prefs.getBoolean("mapStays", false)) return "fit"; // The map itself has been there.
+        String[] p = prefs.getString("winTest", "").split("[|]");
+        if (p.length < 4 || !p[0].equals(system())) return null;
+        return p[1].equals("fit") || p[2].equals("" + boot()) ? p[1] : null; // A restart can change a bad answer.
+    }
+
+    /** Of the unit's own software: an update of that can change how windows work. */
+    private static String system() { return Integer.toHexString(Build.FINGERPRINT.hashCode()); }
+
+    private String windowSizes() {
+        String[] p = prefs.getString("winTest", "").split("[|]");
+        return p.length < 4 ? "" : "(" + p[3] + ")";
+    }
+
+    private static String spot(Rect r) { return r.width() + "x" + r.height() + " @" + r.left + "," + r.top; }
+
+    private boolean windowFits() {
+        String r = windowResult();
+        return r == null || r.equals("fit");
+    }
+
+    private void testWindow(Rect card) {
+        testing = true;
+        int mine = placing;
+        Rect at = new Rect(card);
+        at.inset(12, 12); // Android shifts a new window that would exactly cover one that is still closing, and the map comes next.
+        Runnable silent = () -> { // The unit did not show it, or another app came up. Go on as before the test existed.
+            testing = false;
+            WindowTest.report = null;
+            windowGuess = true;
+            dockMapSoon();
+        };
+        WindowTest.report = (window, got) -> {
+            handler.removeCallbacks(silent);
+            testing = false;
+            mapAfter = SystemClock.uptimeMillis() + 700;
+            if (got == null || mine != placing || page != HOME || !started && window) { // No answer. A few times at most: this may be how the unit is.
+                if (++windowStops >= 3) windowGuess = true;
+                dockMapSoon();
+                return;
+            }
+            int slack = Math.max(24, at.width() / 12);
+            boolean whole = got.width() >= root.getWidth() * .95f && got.height() >= root.getHeight() * .9f;
+            boolean fits = Math.abs(got.left - at.left) <= slack && Math.abs(got.top - at.top) <= slack && Math.abs(got.right - at.right) <= slack && Math.abs(got.bottom - at.bottom) <= slack;
+            String r = window ? fits ? "fit" : "size" : whole ? "full" : "cover";
+            Log.i("CarOps", "window test: " + r + ", asked " + at.toShortString() + ", got " + got.toShortString());
+            if (!r.equals("fit") && ++windowTries < 2) { dockMapSoon(); return; } // Once more, to be sure.
+            prefs.edit().putString("winTest", system() + "|" + r + "|" + boot() + "|" + spot(at) + " > " + spot(got)).apply();
+            if (r.equals("fit")) dockMapSoon(); else build();
+        };
+        Bundle b = ActivityOptions.makeCustomAnimation(this, 0, 0).setLaunchBounds(at).toBundle();
+        b.putInt("android.activity.windowingMode", FREEFORM);
+        handler.postDelayed(silent, 3500);
+        try {
+            startActivity(new Intent(this, WindowTest.class).putExtra("color", look.dark ? 0xFF14191D : 0xFFE9EDF0).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION), b);
+        } catch (RuntimeException e) {
+            Log.e("CarOps", "window test", e);
+            handler.removeCallbacks(silent);
+            silent.run();
+        }
+    }
 
     private void stopDocking() {
         mapFails = true;
@@ -3748,7 +4021,7 @@ public class MainActivity extends Activity {
     }
 
     private void dockMapNow() {
-        if (hunt != null) return;
+        if (hunt != null || search != 0) return;
         if (parkedAt != 0) {
             long wait = parkedAt + Parked.HOLD_MS + 500 - SystemClock.uptimeMillis();
             if (wait > 0) { handler.postDelayed(dockMap, wait); return; }
@@ -3761,11 +4034,14 @@ public class MainActivity extends Activity {
             leftAt = 0;
         }
         if (page == SPLIT) { dockSplit(); return; }
+        if (testing) return;
+        if (mapAfter > SystemClock.uptimeMillis()) { handler.postDelayed(dockMap, mapAfter - SystemClock.uptimeMillis()); return; }
         if (!started || asking || quick && panelOverMap() || page != HOME || mapWell == null || mapWell.getWidth() == 0 || !canDock()) return;
         Rect at = onScreen(mapWell);
         if (mapShown && at.equals(mapAt)) return;
         Intent i = getPackageManager().getLaunchIntentForPackage(mapPackage());
         if (i == null) return;
+        if (windowResult() == null && !windowGuess) { testWindow(at); return; }
         place(mapPackage(), i, at, null);
         mapAt.set(at);
         mapShown = true;
@@ -3828,7 +4104,77 @@ public class MainActivity extends Activity {
             int on = page;
             shrinkMap(task, at, on, mine);
             handler.postDelayed(() -> shrinkMap(task, at, on, mine), 250);
+        } else if (after - before == 1 && page == HOME && !mapLost && drive.speed <= 5) { // Other apps show for a moment: not on the road.
+            handler.postDelayed(() -> { // Should it be open in full, then it covers us by now and huntMap() is at work.
+                if (mine == placing && page == HOME && started && hunt == null && mapTask() == 0) findMap(before, at, mine);
+            }, 1200);
         }
+    }
+
+    /**
+     * The map is a window already, but CarOps was installed again or its data cleared, so its number is lost and it would keep the place of an
+     * older theme. Asks each of the latest tasks to fill the screen, which other apps do anyway. One that takes the front from us exists, and if
+     * the map then covers us, it is the map.
+     */
+    private void findMap(int before, Rect at, int mine) {
+        Intent map = getPackageManager().getLaunchIntentForPackage(mapPackage());
+        if (map == null) return;
+        int my = search = ++searches;
+        mapShown = false;
+        mapDockedAt = 0;
+        java.util.ArrayDeque<Integer> left = new java.util.ArrayDeque<>();
+        for (int n = before - 1; n > 0 && left.size() < 40; n--) if (n != getTaskId() && n != getTaskId() - 1 && !notMaps.contains(n)) left.add(n);
+        inFront(my, mine, 15, () -> tryMap(left, map, at, my, mine));
+    }
+
+    /** Not when the driver went on to something else. */
+    private boolean searching(int my, int mine) {
+        if (search == my && mine != placing) search = 0;
+        return search == my;
+    }
+
+    private void tryMap(java.util.ArrayDeque<Integer> left, Intent map, Rect at, int my, int mine) {
+        if (!searching(my, mine)) return;
+        if (left.isEmpty()) { mapFound(0, at); return; }
+        int n = left.poll();
+        Rect all = onScreen(stage);
+        moveTask(n, all, FULL);
+        handler.postDelayed(() -> {
+            if (!searching(my, mine)) return;
+            if (top) { tryMap(left, map, at, my, mine); return; }
+            inFront(my, mine, 15, () -> {
+                try {
+                    startActivity(new Intent(map).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION)); // As it is now: with a size, Android 14 would make it a window again.
+                } catch (RuntimeException e) { search = 0; return; }
+                covered(my, mine, 20, yes -> {
+                    if (yes) mapFound(n, at); else inFront(my, mine, 15, () -> tryMap(left, map, at, my, mine));
+                });
+            });
+        }, 120);
+    }
+
+    private void mapFound(int task, Rect at) {
+        search = 0;
+        if (task > 0) prefs.edit().putInt("task:" + mapPackage(), task).apply();
+        mapLost = task == 0; // Its X still helps: the next map gets a number.
+        Log.i("CarOps", "map task " + task);
+        if (task > 0) moveTask(task, at); // Lets us see the light again: onStart() puts it in its card.
+        else dockMapSoon();
+    }
+
+    /** Brings us to the front, then goes on. */
+    private void inFront(int my, int mine, int tries, Runnable then) {
+        if (!searching(my, mine)) return;
+        if (top && started) { then.run(); return; }
+        if (tries == 0) { search = 0; return; } // Another app wants to be there.
+        if (tries % 5 == 0) comeToFront();
+        handler.postDelayed(() -> inFront(my, mine, tries - 1, then), 100);
+    }
+
+    private void covered(int my, int mine, int tries, java.util.function.Consumer<Boolean> then) {
+        if (!searching(my, mine)) return;
+        if (!started || tries == 0) { then.accept(!started); return; }
+        handler.postDelayed(() -> covered(my, mine, tries - 1, then), 100);
     }
 
     /**
@@ -3998,21 +4344,23 @@ public class MainActivity extends Activity {
         backdrop.setSpeed(prefs.getBoolean("glow", true) ? Math.min(1, Math.max(0, v) / (float) GaugeView.MAX) : 0);
         boolean moving = !Float.isNaN(drive.bearing);
         if (compass != null) compass.set(drive.facing, moving);
-        arrow.setRotation(moving ? drive.bearing : 0);
-        heading.setText(moving ? Lang.t("มุ่งหน้าทิศ", "Heading ") + CompassView.name(drive.bearing) : Lang.t("แตะเพื่อเปิด", "Tap to open"));
+        if (arrow != null) arrow.setRotation(moving ? drive.bearing : 0);
+        if (heading != null) heading.setText(moving ? Lang.t("มุ่งหน้าทิศ", "Heading ") + CompassView.name(drive.bearing) : mapWaits() ? Lang.t("แสดงตรงนี้หลังรีสตาร์ทจอ", "Shows here after a restart") : Lang.t("แตะเพื่อเปิด", "Tap to open"));
         if (drive.where() != null && (needWeather() || needDust())) refreshWeather();
     }
+
+    private boolean weatherKnown() { return System.currentTimeMillis() - prefs.getLong("wxTime", 0) < Weather.KEEP_MS; }
 
     private void showWeather() {
         if (wxTemp == null) return;
         wxDust.setVisibility(Dust.known(prefs) ? View.VISIBLE : View.GONE);
         if (Dust.known(prefs)) wxDust.setText(dust());
-        boolean ok = System.currentTimeMillis() - prefs.getLong("wxTime", 0) < Weather.KEEP_MS;
+        boolean ok = weatherKnown();
         int code = prefs.getInt("wxCode", 3);
         wxIcon.setImageDrawable(tinted(ok ? Weather.icon(code) : R.drawable.ic_cloud, look.ink));
         wxTemp.setText(ok ? prefs.getInt("wxTemp", 0) + "°" : "--");
         wxText.setText(ok ? Weather.text(code) : drive.allowed() ? Lang.t("รอข้อมูลอากาศ", "Waiting for weather") : Lang.t("ยังไม่ได้เปิดตำแหน่ง", "Location is off"));
-        wxRange.setText(ok ? prefs.getInt("wxMin", 0) + Lang.t("° ถึง ", "° to ") + prefs.getInt("wxMax", 0) + "°" : Lang.t("ต้องมีเน็ตและ GPS", "Needs internet and GPS"));
+        wxRange.setText(ok ? prefs.getInt("wxMin", 0) + Lang.t("° ถึง ", "° to ") + prefs.getInt("wxMax", 0) + "°" : Lang.t("แตะเพื่อดูว่าติดอะไร", "Tap to see why"));
     }
 
     /** The dot has the colour of the level, the words stay readable on every background. */

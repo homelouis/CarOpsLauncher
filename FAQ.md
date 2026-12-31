@@ -87,6 +87,14 @@ Press Home. If it happens again, read the crash log with the command above, swit
 2. Check that Google Maps is installed on the unit. If the card shows "Open map", close Maps from the recent apps screen, then tap that button.
 3. Check Settings > Map and weather > Show map in the card (ตั้งค่า > แผนที่และอากาศ > แสดงแผนที่ในการ์ด). If it says window mode is off on this unit, `enable_freeform_support` is not `1`: set it as in AI-INSTALL.md step 4. If the card is still empty, ask the person to restart the unit the way they normally do.
 
+### The map keeps an old size and covers buttons (แผนที่ทับปุ่ม)
+
+This happens when CarOps was installed again, or its data was cleared, while the map window was still open, and the theme is then another one. Tap X on the map window once: it opens again in the right size. Versions after v2026.12.30.1524 find the lost window by themselves on the first start, while the car stands still. For a few seconds other open apps may flash on the screen.
+
+### A small empty window shows for a moment on the first start
+
+Versions after v2026.12.30.1524 try an empty window of their own before they touch the map app, because some units say that window mode works when it does not. If it does not fit, the card keeps the Open map (เปิดแผนที่) button. The reason is in Settings > System > System check > Map (ตั้งค่า > ระบบ > ตรวจเครื่อง > แผนที่), with a button to try again. CarOps also tries again by itself after a restart.
+
 ### Google Maps opens full screen when the car starts (สตาร์ทรถแล้วแผนที่เต็มจอ)
 
 The Q11 opens the navigation app again if it was the last app when the engine went off, and up to version 2026.12.29.0857 the map in the card counted as one. Update CarOps. If you turned the car off with the map full screen, the unit may still do this: press Home, and the map goes back to its card within a few seconds.
@@ -142,7 +150,7 @@ Tap Shortcuts > Split screen (ทางลัด > แบ่งจอ), or Apps 
 Usually CarOps was installed from the APK file alone, without the computer steps that turn this on, for example on an Android box. Without a computer, on the unit itself (versions after v2026.12.29.1425 show these steps with buttons when you tap Split screen, or in Settings > Map and weather > Show map in the card > How to (วิธีเปิด)):
 
 1. Android settings > About > tap "Build number" 7 times.
-2. Developer options > turn on "Enable freeform windows" (เปิดใช้หน้าต่างรูปแบบอิสระ), near the bottom.
+2. Developer options > turn on "Enable freeform windows" (เปิดใช้หน้าต่างรูปแบบอิสระ), past the middle of the page. In versions after v2026.12.30.1524 the buttons under Show the map here (แสดงแผนที่ตรงนี้) on the map card open Android's settings right at both rows.
 3. Restart the unit, then open Split screen again.
 
 This also lets the map show in its card. With a computer, set `enable_freeform_support` to `1` as in AI-INSTALL.md step 4 and restart the unit. Some units hide the switch or ignore it; then the apps can only open full screen.
@@ -199,6 +207,14 @@ In versions after v2026.12.30.0651, open Settings > Driving and care > The car's
 - **No CAN service that CarOps knows, or an FYT, MTCD or Topway unit:** CarOps cannot read the CAN data there yet. The road bends with GPS instead. Nothing is broken.
 
 On a car that has not been checked before, the road follows the wheel only after the angle agreed with GPS in a few corners both ways. To decide yourself, use Road follows the wheel (ถนนโค้งตามพวงมาลัย) on the same page.
+
+### Can the home screen show car data instead of the map, or no map at all? (เปลี่ยนฝั่งแผนที่)
+
+Yes, in versions after v2026.12.30.1524. Tap Shortcuts on the app bar and choose at Map side (ทางลัด > ฝั่งแผนที่). The same choice is in Settings > Map and weather > The map's side of the home screen (ตั้งค่า > แผนที่และอากาศ > ฝั่งแผนที่บนหน้าหลัก):
+
+- **Map (แผนที่)**: the map card, as before.
+- **Car data (ค่าจากรถ OBD2)**: engine speed, temperatures, battery and stored codes, whatever your car answers. It needs an OBD2 adapter. The Open map button opens the map full screen.
+- **Hide (ซ่อน)**: the other cards take the room. Open the map from the apps page, or put it on the app bar.
 
 ### The OBD2 adapter is not in the list (หากล่อง OBD2 ไม่เจอ)
 
@@ -349,6 +365,8 @@ The approximate location to Open-Meteo for the weather and, where no Air4Thai st
 No. Turn it off when finished. Updates and everything else in CarOps work without it.
 
 ## Still stuck
+
+Settings > System > Help and contact (ตั้งค่า > ระบบ > ช่วยเหลือและติดต่อ) shows QR codes for adding CarOps on LINE (@747kvxqz) and for GitHub, in versions after v2026.12.30.1524.
 
 Go back to the factory home screen if the unit cannot be used. Then help the person write a report at https://github.com/homelouis/CarOpsLauncher/issues, or as a post on https://www.reddit.com/r/CarOpsLauncher/ if they prefer Reddit, with:
 

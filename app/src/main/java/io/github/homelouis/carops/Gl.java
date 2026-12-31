@@ -116,19 +116,23 @@ final class Gl {
         return null;
     }
 
-    /** A name such as "civic-#1D4F9E.webp" is a car in the driver's own colour. */
+    private static boolean isCar(String file) { return LiveView.CARS.contains(file.substring(0, Math.max(0, file.indexOf('-')))); }
+
+    /** A name such as "civic-#1D4F9E.webp" is a car in the driver's own colour. It and the red and blue cars are mixed from two pictures. */
     private Bitmap decode(String file) {
-        int own = file.indexOf('#');
+        int dash = file.lastIndexOf('-') + 1, own = file.indexOf('#');
+        String car = file.substring(0, dash);
+        int[] metallic = own < 0 && isCar(file) ? CarPaint.metallic(file.substring(dash, file.lastIndexOf('.'))) : null;
         try {
-            if (own < 0) return decode(file, false);
-            String car = file.substring(0, own);
-            Bitmap white = decode(car + "white.webp", true), black = decode(car + "black.webp", false);
-            CarPaint.mix(white, black, CarPaint.rgb(file.substring(own, own + 7)));
+            if (own < 0 && metallic == null) return decode(file, false);
+            Bitmap paint = decode(car + (metallic == null ? "white.webp" : "grey.webp"), true), black = decode(car + "black.webp", false);
+            if (metallic == null) CarPaint.mix(paint, black, CarPaint.rgb(file.substring(own, own + 7)));
+            else CarPaint.mix(paint, black, metallic);
             black.recycle();
-            return white;
+            return paint;
         } catch (IOException | RuntimeException | OutOfMemoryError e) {
             android.util.Log.w("CarOps", "picture " + file, e);
-            return own < 0 ? null : decode(file.substring(0, own) + "grey.webp"); // Too little memory for two sheets: better a grey car than none.
+            return own < 0 && metallic == null ? null : decode(car + "grey.webp"); // Too little memory for two sheets: better a grey car than none.
         }
     }
 
@@ -137,7 +141,7 @@ final class Gl {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inPremultiplied = false; // The shaders multiply by alpha themselves.
             o.inMutable = mutable;
-            if (small && LiveView.CARS.contains(file.substring(0, Math.max(0, file.indexOf('-'))))) o.inSampleSize = 2;
+            if (small && isCar(file)) o.inSampleSize = 2;
             return BitmapFactory.decodeStream(in, null, o);
         }
     }

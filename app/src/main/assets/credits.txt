@@ -18,7 +18,13 @@ https://sketchfab.com/3d-models/free-honda-e-detailed-interior-2021-814cf3f8cfd6
 "Afsona - Modern Electric Vehicle - Hyper Car" by gbarzu
 https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1
 
-Jazz, HR-V, CR-V, Yaris Ativ, Corolla Cross, Yaris Cross, Fortuner, Estima, Pajero Sport, Triton, Tiida, Swift and ORA Good Cat: modelled for CarOps in Blender.
+"Honda Civic 2022 (Free Download)" by Ricy
+https://sketchfab.com/3d-models/honda-civic-2022-free-download-d5ca29a5d2f341b691118ffb5560b19b
+
+"[FREE] Nissan Versa 1.8 SL 2010" by Velrifea
+https://sketchfab.com/3d-models/free-nissan-versa-18-sl-2010-3745e5e9b3ef4bacb1a9476b5f15c2c6
+
+Civic FD and FB, Camry, Jazz, HR-V, CR-V, Yaris Ativ, Corolla Cross, Yaris Cross, Fortuner, Estima, Pajero Sport, Triton, Swift and ORA Good Cat: modelled for CarOps in Blender.
 
 Road surface: Clean Asphalt, Poly Haven, CC0
 Reflections on the cars: Narrow Moonlit Road, Poly Haven, CC0

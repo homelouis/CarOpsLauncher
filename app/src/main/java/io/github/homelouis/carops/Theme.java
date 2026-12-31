@@ -76,6 +76,24 @@ final class Theme {
         return out;
     }
 
+    /** The same without the map: the other parts share its room. With a road, a wave or a clear picture behind them, some of it stays open. */
+    List<Box> noMap(boolean tall, float high) {
+        String all;
+        switch (id) {
+            case "road": all = tall ? "~gauge 24 -784 440 180,clock 476 -784 300 150,~music 40 -238 720 100,dock 24 -124 752 100" : "clock 892 8 330 150,music 892 178 330 374,dock 28 572 1194 100,~gauge 408 0 464 196"; break;
+            case "map": all = tall ? "gauge 24 8 752 -394,music 24 -374 752 230,dock 24 -124 752 100" : "gauge 28 8 587 544,music 635 8 587 544,dock 28 572 1194 100"; break;
+            case "sky": all = tall ? "~clock 48 14 704 300,gauge 24 326 752 -394,music 24 -374 752 230,dock 24 -124 752 100" : "music 28 322 587 230,gauge 635 322 587 230,dock 28 572 1194 100,~clock 44 14 700 300"; break;
+            case "dial": all = tall ? "gauge 24 8 752 -414,clock 24 -394 366 250,music 410 -394 366 250,dock 24 -124 752 100" : "clock 28 8 330 262,weather 28 290 330 262,gauge 378 8 494 544,music 892 8 330 544,dock 28 572 1194 100"; break;
+            case "music": all = tall ? "clock 24 8 366 240,gauge 410 8 366 240,~music 100 -348 600 204,dock 24 -124 752 100" : "clock 28 8 254 262,~music 392 348 542 204,gauge 968 8 254 262,dock 28 572 1194 100"; break;
+            case "minimal": all = tall ? "~gauge 90 40 620 -284,~music 50 -254 700 110,~dock 24 -124 752 100" : "~gauge 315 42 620 360,~music 315 432 620 110,~dock 288 572 674 100"; break;
+            default: all = tall ? "clock 24 8 366 160,weather 410 8 366 160,gauge 24 188 752 -484,music 24 -464 752 320,dock 24 -124 752 100"
+                    : "clock 28 8 587 128,weather 635 8 587 128,gauge 28 156 587 396,music 635 156 587 396,dock 28 572 1194 100";
+        }
+        List<Box> out = new ArrayList<>();
+        for (String s : all.split(",")) out.add(new Box(s, high));
+        return out;
+    }
+
     static Theme of(String id) {
         for (Theme t : ALL) if (t.id.equals(id)) return t;
         return ALL[ALL.length - 1];
@@ -91,15 +109,17 @@ final class Theme {
         private final Bitmap picture;
         private final Look look;
         private final boolean left;
+        private final String side;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final RectF r = new RectF();
 
-        Thumb(Context c, Theme theme, Bitmap picture, Look look, boolean left) {
+        Thumb(Context c, Theme theme, Bitmap picture, Look look, boolean left, String side) {
             super(c);
             this.theme = theme;
             this.picture = picture;
             this.look = look;
             this.left = left;
+            this.side = side;
         }
 
         @Override protected void onDraw(Canvas c) {
@@ -116,11 +136,11 @@ final class Theme {
                 c.drawBitmap(picture, null, r, p);
                 if (turn) c.restore();
             } else c.drawColor(dark ? 0xFF17191C : 0xFFE3E9EE);
-            for (Box b : tall ? theme.tall(high) : theme.boxes) {
+            for (Box b : side.equals("off") ? theme.noMap(tall, high) : tall ? theme.tall(high) : theme.boxes) {
                 float x = b.x(left, wide);
                 r.set(x * w / wide, b.y * h / high, (x + b.w) * w / wide, (b.y + b.h) * h / high);
                 if (!b.bare) {
-                    p.setColor(b.part.equals("map") ? dark ? 0xE6395A70 : 0xF0B9D4E4 : dark ? 0xC72A3036 : 0xD9FFFFFF);
+                    p.setColor(b.part.equals("map") && side.equals("map") ? dark ? 0xE6395A70 : 0xF0B9D4E4 : dark ? 0xC72A3036 : 0xD9FFFFFF);
                     c.drawRoundRect(r, 40 * s, 40 * s, p);
                 }
                 p.setColor(dark ? 0xFFF4F7F9 : 0xFF0E1317);
@@ -130,6 +150,14 @@ final class Theme {
                 if (size > 0) {
                     p.setTextSize(size * s);
                     c.drawText(b.part.equals("gauge") ? "60" : "10:24", r.centerX(), r.centerY() + size * s * .35f, p);
+                } else if (b.part.equals("map") && side.equals("obd")) { // Lines with a value at the end.
+                    float step = Math.min(70, b.h / 6) * s, span = r.width() * .62f, y = r.centerY() - 1.5f * step;
+                    for (int i = 0; i < 4; i++, y += step) {
+                        p.setAlpha(90);
+                        c.drawRoundRect(r.centerX() - span / 2, y - 7 * s, r.centerX() + span * .1f, y + 7 * s, 7 * s, 7 * s, p);
+                        p.setAlpha(255);
+                        c.drawRoundRect(r.centerX() + span * .25f, y - 9 * s, r.centerX() + span / 2, y + 9 * s, 9 * s, 9 * s, p);
+                    }
                 } else if (b.part.equals("dock")) {
                     boolean two = b.h > 130;
                     int n = two ? 4 : 8;

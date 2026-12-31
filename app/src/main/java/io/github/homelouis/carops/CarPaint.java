@@ -9,28 +9,45 @@ import android.graphics.Bitmap;
 final class CarPaint {
     private CarPaint() {}
 
+    /**
+     * The red and the blue car, made from the grey one: how much of its paint each colour channel keeps, of 256. Grey is metallic paint
+     * as these are, so its shine is right. Measured from rendered red and blue cars.
+     */
+    private static final int[] RED = {426, -61, -61}, BLUE = {-63, 77, 281};
+
+    /** The shares of a colour that is made from the grey car, or null if it has a picture of its own. */
+    static int[] metallic(String colour) { return colour.equals("red") ? RED : colour.equals("blue") ? BLUE : null; }
+
     static boolean own(String colour) { return colour.startsWith("#"); }
 
     static int rgb(String colour) { return Integer.parseInt(colour.substring(1), 16); }
 
     static String name(int rgb) { return String.format(java.util.Locale.ROOT, "#%06X", rgb & 0xFFFFFF); }
 
-    /** Paints the white picture, with the black one of the same size as a guide. */
     static void mix(Bitmap white, Bitmap black, int rgb) {
+        mix(white, black, new int[] {share(rgb >> 16 & 255, rgb), share(rgb >> 8 & 255, rgb), share(rgb & 255, rgb)});
+    }
+
+    /** Paints the first picture, white or grey, with the black one of the same size as a guide. */
+    static void mix(Bitmap white, Bitmap black, int[] shares) {
         int w = white.getWidth(), h = white.getHeight(), rows = 32;
         int[] a = new int[w * rows], b = new int[w * rows];
         for (int y = 0; y < h; y += rows) {
             int n = Math.min(rows, h - y);
             white.getPixels(a, 0, w, 0, y, w, n);
             black.getPixels(b, 0, w, 0, y, w, n);
-            mix(a, b, a, w * n, rgb, 1);
+            mix(a, b, a, w * n, shares, 1);
             white.setPixels(a, 0, w, 0, y, w, n);
         }
     }
 
     /** light: 1 as in the picture, more for a brighter day. */
     static void mix(int[] white, int[] black, int[] out, int count, int rgb, float light) {
-        int r = share(rgb >> 16 & 255, rgb), g = share(rgb >> 8 & 255, rgb), b = share(rgb & 255, rgb), l = Math.round(light * 256);
+        mix(white, black, out, count, new int[] {share(rgb >> 16 & 255, rgb), share(rgb >> 8 & 255, rgb), share(rgb & 255, rgb)}, light);
+    }
+
+    private static void mix(int[] white, int[] black, int[] out, int count, int[] shares, float light) {
+        int r = shares[0], g = shares[1], b = shares[2], l = Math.round(light * 256);
         for (int i = 0; i < count; i++) {
             int w = white[i], k = black[i];
             if (w >>> 24 == 0) { out[i] = 0; continue; }

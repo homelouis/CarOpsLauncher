@@ -29,7 +29,7 @@ The My road theme shows your car from behind, on a road that follows your real d
 - It moves with your speed and stops when you stop.
 - It bends with the steering wheel on cars that share the angle (see car data below), and with your GPS heading on the others.
 - It is dry, wet, rainy, stormy or foggy like the weather outside, and the sun and light follow the clock.
-- Choose one of twenty cars: Honda Civic, City, Jazz, HR-V or CR-V, Toyota Yaris Ativ, Corolla Cross, Yaris Cross, Fortuner or Estima (2012 and 2018), Mitsubishi Pajero Sport or Triton, Nissan Tiida, Suzuki Swift, ORA Good Cat, an SUV, a pickup, an electric car or a sports car. Each comes in five colours, or in any colour you mix yourself.
+- Choose one of twenty-seven cars, sorted by make: Honda Civic (FD, FB, FC and FE), City, Jazz, HR-V or CR-V, Toyota Camry (2009, 2012, 2018 and 2024), Yaris Ativ, Corolla Cross, Yaris Cross, Fortuner or Estima (2012 and 2018), Mitsubishi Pajero Sport or Triton, Nissan Tiida, Suzuki Swift, ORA Good Cat, an SUV, a pickup, an electric car or a sports car. Each comes in five colours, or in any colour you mix yourself.
 - Choose the night sky too.
 
 Set the movement to full, gentle or off.
@@ -71,7 +71,7 @@ Speed comes from GPS, so there is nothing to wire up. The number turns red above
 
 <img src="docs/car-data.gif" width="400" alt="Tapping the speedometer to switch between trip A, trip B and the odometer">
 
-**Trial: an OBD2 adapter.** With a Bluetooth ELM327 adapter, CarOps can show coolant, engine speed, battery voltage and, on some cars, gearbox temperature and odometer. It only reads. The first three have been read in one real car, a 2016 Honda Civic. The rest needs a good adapter: many cheap ones cannot do it.
+**Trial: an OBD2 adapter.** With a Bluetooth ELM327 adapter, CarOps can show coolant, engine speed, battery voltage and, on some cars, gearbox temperature and odometer. It only reads. The first three have been read in one real car, a 2016 Honda Civic. The rest needs a good adapter: many cheap ones cannot do it. The values can also take the map's place on the home screen.
 
 **The car's CAN bus.** A page in Settings finds the make from the unit's own setting and shows whether the car sends data, with a steering wheel that turns with yours. It has been tested with a simulated car, not on other makes yet.
 
