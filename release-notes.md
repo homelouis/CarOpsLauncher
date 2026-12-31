@@ -9,8 +9,8 @@
 - ลองหน้าต่างเปล่าก่อนเปิดแผนที่ครั้งแรก ถ้าจอวางไม่ตรง จะใช้ปุ่มเปิดเต็มจอแทน
 
 ## English
-- Happy New Year 2027 🎉 May all your wishes come true, with good health, happy times with your family and a safe journey on every road. Thank you for using CarOps
-- Seven new cars: Civic FD, FB and FE, Camry 2009, 2012, 2018 and 2024. Cars are now sorted by make, and the Yaris Ativ and Tiida look more like the real cars
+- Happy New Year 2027 🎉 May all your wishes come true, with good health, a happy family and safe journeys on every road. Thank you for using CarOps
+- Seven new cars: Civic FD, FB and FE, Camry 2009, 2012, 2018 and 2024. Cars are sorted by make, and the Yaris Ativ and Tiida look more like the real cars
 - Choose what the map's side shows: the map, values from your car (OBD2), or nothing. Change it in Shortcuts
 - Easier setup: buttons open Android's settings at the switch you need, and the map card has a Show the map here button
 - No speed or no weather? Tap it. CarOps tells you why, with a button to fix it
