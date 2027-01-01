@@ -29,7 +29,7 @@ The My road theme shows your car from behind, on a road that follows your real d
 - It moves with your speed and stops when you stop.
 - It bends with the steering wheel on cars that share the angle (see car data below), and with your GPS heading on the others.
 - It is dry, wet, rainy, stormy or foggy like the weather outside, and the sun and light follow the clock.
-- Choose one of thirty-seven cars, sorted by make: Honda Civic (FD, FB, FC, FK and FE), Accord (G9 and G10), City, Jazz, HR-V, CR-V or StepWGN, Toyota Camry (2009, 2012, 2018 and 2024), Yaris, Yaris Ativ, Corolla Cross, Yaris Cross, Fortuner or Estima (2012 and 2018), Mitsubishi Pajero Sport or Triton, Nissan March or Tiida, Suzuki Swift, MG ZS, Changan Lumin, NETA X, Omoda C5 EV, ORA Good Cat, an SUV, a pickup, an electric car or a sports car. Each comes in five colours, or in any colour you mix yourself.
+- Choose one of forty-one cars, sorted by make: Honda Civic (FD, FB, FC, FK and FE), Accord (G9 and G10), City, Jazz, HR-V (2019 and 2025), CR-V or StepWGN, Toyota Camry (2009, 2012, 2018 and 2024), Yaris, Yaris Ativ, Corolla Cross, Yaris Cross, Fortuner or Estima (2012 and 2018), Mitsubishi Space Wagon, Lancer EX, Pajero Sport, XForce or Triton, Nissan March or Tiida, Suzuki Swift, MG ZS, Changan Lumin, NETA X, Omoda C5 EV, ORA Good Cat, an SUV, a pickup, an electric car or a sports car. Each comes in five colours, or in any colour you mix yourself.
 - Choose the night sky too.
 
 Set the movement to full, gentle or off.
