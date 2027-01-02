@@ -95,6 +95,8 @@ This happens when CarOps was installed again, or its data was cleared, while the
 
 Versions after v2026.12.30.1524 try an empty window of their own before they touch the map app, because some units say that window mode works when it does not. If it does not fit, the card keeps the Open map (เปิดแผนที่) button. The reason is in Settings > System > System check > Map (ตั้งค่า > ระบบ > ตรวจเครื่อง > แผนที่), with a button to try again. CarOps also tries again by itself after a restart.
 
+Versions up to v2027.01.02.1125 also say "The unit puts windows beside the card" when the window was only a little too wide, for example 323x444 > 355x444 at the same place. Android makes no window narrower than 220dp, and on a 1280x720 or 1024x600 screen with large text the card was narrower than that. Update CarOps: the card now grows to fit.
+
 ### Google Maps opens full screen when the car starts (สตาร์ทรถแล้วแผนที่เต็มจอ)
 
 The Q11 opens the navigation app again if it was the last app when the engine went off, and up to version 2026.12.29.0857 the map in the card counted as one. Update CarOps. If you turned the car off with the map full screen, the unit may still do this: press Home, and the map goes back to its card within a few seconds.
