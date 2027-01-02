@@ -23,7 +23,9 @@ Step 'link' "$bt\aapt2.exe" ($link + "$out\res.zip")
 $java = @(Get-ChildItem "$src\java", "$out\gen" -Recurse -Filter *.java | ForEach-Object FullName)
 Step 'java' "$Jdk\bin\javac.exe" (@('-encoding', 'UTF-8', '-nowarn', '-source', '11', '-target', '11', '-classpath', $jar, '-d', "$out\classes") + $java)
 $cls = @(Get-ChildItem "$out\classes" -Recurse -Filter *.class | ForEach-Object FullName)
-Step 'dex' "$bt\d8.bat" (@('--release', '--min-api', '28', '--lib', $jar, '--output', "$out\dex") + $cls)
+# The names of all classes are too long for one Windows command line, so d8 reads them from a file.
+[IO.File]::WriteAllLines("$out\classes.txt", [string[]]$cls)
+Step 'dex' "$bt\d8.bat" @('--release', '--min-api', '28', '--lib', $jar, '--output', "$out\dex", "@$out\classes.txt")
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $zip = [IO.Compression.ZipFile]::Open("$out\base.apk", 'Update')
 try {

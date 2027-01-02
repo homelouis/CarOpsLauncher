@@ -3246,9 +3246,9 @@ public class MainActivity extends Activity {
     /** The cars to choose from: a make, then id and name of each of its cars, oldest first where there are several of one model. */
     private static final String[][] MAKES = {
             {"Honda", "civicfd", "Civic FD", "civicfb", "Civic FB", "civic", "Civic FC", "civicfk", "Civic FK", "civicfe", "Civic FE", "accord9", "Accord G9", "accord10", "Accord G10", "city", "City", "jazz", "Jazz", "hrv19", "HR-V 2019", "hrv", "HR-V 2025", "crv", "CR-V", "stepwgn", "StepWGN", "ev", "Honda e"},
-            {"Toyota", "camry09", "Camry 2009", "camry12", "Camry 2012", "camry18", "Camry 2018", "camry24", "Camry 2024", "ativ", "Yaris Ativ", "yarishb", "Yaris", "cross", "Corolla Cross", "yaris", "Yaris Cross", "fortuner", "Fortuner", "estima12", "Estima 2012", "estima18", "Estima 2018"},
-            {"Mitsubishi", "spacewagon", "Space Wagon", "lancerex", "Lancer EX", "pajero", "Pajero Sport", "xforce", "XForce", "triton", "Triton"}, {"Nissan", "march", "March", "tiida", "Tiida"}, {"Mazda", "suv", "CX-5"}, {"Suzuki", "swift", "Swift"},
-            {"Ford", "pickup", "Ranger Raptor"}, {"MG", "mgzs", "ZS"}, {"Changan", "lumin", "Lumin"}, {"NETA", "netax", "X"}, {"Omoda", "omoda", "C5 EV"},
+            {"Toyota", "camry09", "Camry 2009", "camry12", "Camry 2012", "camry18", "Camry 2018", "camry24", "Camry 2024", "ativ", "Yaris Ativ", "yarishb", "Yaris", "cross", "Corolla Cross", "yaris", "Yaris Cross", "prius12", "Prius 2012", "prius23", "Prius 2023", "fortuner", "Fortuner", "revo", "Hilux Revo", "estima12", "Estima 2012", "estima18", "Estima 2018"},
+            {"Mitsubishi", "spacewagon", "Space Wagon", "lancerex", "Lancer EX", "pajero", "Pajero Sport", "xforce", "XForce", "triton", "Triton"}, {"Isuzu", "dmax", "D-Max"}, {"Nissan", "march", "March", "tiida", "Tiida"}, {"Mazda", "suv", "CX-5"}, {"Suzuki", "swift", "Swift"},
+            {"Ford", "pickup", "Ranger Raptor", "everest18", "Everest 2018", "everest24", "Everest 2024"}, {"MG", "mgzs", "ZS"}, {"Changan", "lumin", "Lumin"}, {"NETA", "netax", "X"}, {"Omoda", "omoda24", "C5 EV 2024", "omoda", "C5 EV 2026"},
             {"ORA", "goodcat", "Good Cat"}, {null, "sport", null}};
     private String make = ""; // The make whose cars are showing. Empty: that of the chosen car.
 
@@ -3465,19 +3465,18 @@ public class MainActivity extends Activity {
 
         /** The car straight from behind: the seventh of the pictures on its sheet. */
         private int[] part(String colour) throws java.io.IOException {
-            try (java.io.InputStream in = getAssets().open("scene/" + car + "-" + colour + ".webp")) {
-                android.graphics.BitmapRegionDecoder d = android.graphics.BitmapRegionDecoder.newInstance(in, false);
-                Bitmap b = d.decodeRegion(new Rect(2 * 780 + LEFT, 600 + TOP, 2 * 780 + LEFT + WIDE, 600 + TOP + HIGH), null);
-                d.recycle();
-                int[] out = new int[WIDE * HIGH];
-                b.getPixels(out, 0, WIDE, 0, 0, WIDE, HIGH);
-                b.recycle();
-                for (int i = 0; i < out.length; i++) { // The shadow is wider than this part, so let it fade out towards the edges.
-                    int x = i % WIDE, edge = Math.min(Math.min(x, WIDE - 1 - x), HIGH - 1 - i / WIDE);
-                    if (edge < 60) out[i] = out[i] & 0xFFFFFF | (out[i] >>> 24) * edge / 60 << 24;
-                }
-                return out;
+            byte[] sheet = CarSheet.read(getAssets(), car + "-" + colour + ".webp");
+            android.graphics.BitmapRegionDecoder d = android.graphics.BitmapRegionDecoder.newInstance(sheet, 0, sheet.length, false);
+            Bitmap b = d.decodeRegion(new Rect(2 * 780 + LEFT, 600 + TOP, 2 * 780 + LEFT + WIDE, 600 + TOP + HIGH), null);
+            d.recycle();
+            int[] out = new int[WIDE * HIGH];
+            b.getPixels(out, 0, WIDE, 0, 0, WIDE, HIGH);
+            b.recycle();
+            for (int i = 0; i < out.length; i++) { // The shadow is wider than this part, so let it fade out towards the edges.
+                int x = i % WIDE, edge = Math.min(Math.min(x, WIDE - 1 - x), HIGH - 1 - i / WIDE);
+                if (edge < 60) out[i] = out[i] & 0xFFFFFF | (out[i] >>> 24) * edge / 60 << 24;
             }
+            return out;
         }
 
         void paint(int rgb) {

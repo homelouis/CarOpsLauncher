@@ -137,12 +137,14 @@ final class Gl {
     }
 
     private Bitmap decode(String file, boolean mutable) throws IOException {
-        try (InputStream in = assets.open("scene/" + file)) {
+        try (InputStream in = isCar(file) ? null : assets.open("scene/" + file)) {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inPremultiplied = false; // The shaders multiply by alpha themselves.
             o.inMutable = mutable;
             if (small && isCar(file)) o.inSampleSize = 2;
-            return BitmapFactory.decodeStream(in, null, o);
+            if (in != null) return BitmapFactory.decodeStream(in, null, o);
+            byte[] sheet = CarSheet.read(assets, file);
+            return BitmapFactory.decodeByteArray(sheet, 0, sheet.length, o);
         }
     }
 

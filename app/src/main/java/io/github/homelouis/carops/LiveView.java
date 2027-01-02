@@ -33,7 +33,7 @@ final class LiveView extends GLSurfaceView implements GLSurfaceView.Renderer, Ch
             "pajero", "triton", "tiida", "swift", "goodcat", "suv", "pickup", "ev", "sport",
             "civicfe", "civicfd", "civicfb", "camry09", "camry12", "camry18", "camry24",
             "civicfk", "accord9", "accord10", "stepwgn", "yarishb", "march", "mgzs", "lumin", "netax", "omoda",
-            "hrv19", "spacewagon", "lancerex", "xforce");
+            "hrv19", "spacewagon", "lancerex", "xforce", "prius12", "prius23", "revo", "dmax", "everest18", "everest24", "omoda24");
     static final String WHOLE = "#version 300 es\nin vec2 p;uniform vec4 v;out vec2 q;void main(){q=v.xy+vec2(p.x*.5+.5,.5-p.y*.5)*v.zw;gl_Position=vec4(p,0,1);}";
     private static final int[] WIDTHS = {1500, 1250, 1000, 800, 640}; // Pixels drawn across; the screen's own hardware enlarges it.
     /** The car is drawn over the enlarged road with the screen's own pixels, unless the unit is so slow that it needs one of the last widths. */

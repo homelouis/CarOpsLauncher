@@ -33,7 +33,16 @@ https://sketchfab.com/3d-models/2022-honda-stepwgn-bbd283aee50d49dba74bf2d198523
 "Honda Vezel e:HEV RS (HR-V)" by Asadawut.Kaewma, who names the website of Honda Japan as the source of the model. Used for the HR-V 2025, with the name VEZEL changed to HR-V and the H badge kept
 https://sketchfab.com/3d-models/honda-vezel-ehev-rs-hr-v-bf835b5a5e6f4b79a134db5156992cf0
 
-Civic FD and FB, Camry, Jazz, HR-V 2019, CR-V, Yaris Ativ, Corolla Cross, Yaris Cross, Fortuner, Estima, Space Wagon, Lancer EX, Pajero Sport, XForce, Triton, Swift, ORA Good Cat, Civic FK, Accord, Yaris hatchback, ZS, Lumin, NETA X and Omoda C5 EV: modelled for CarOps in Blender.
+"Toyota Prius 2012" by Doz3. The file also names TAI0504 as maker of the model
+https://sketchfab.com/3d-models/toyota-prius-2012-04eaf6b288cc466785365b7d985e3b29
+
+"2021 Isuzu D-Max" by David_Holiday. Tail lamps redrawn to the shape of 2024
+https://sketchfab.com/3d-models/2021-isuzu-d-max-5b4443c246b34b79bb2504c4c4a87f1a
+
+"Toyota Hilux Revo" by David_Holiday. Tail lamps redrawn to the shape of 2020
+https://sketchfab.com/3d-models/toyota-hilux-revo-37c57ebdccbb448e96050f9a75dd0477
+
+Civic FD and FB, Camry, Jazz, HR-V 2019, CR-V, Yaris Ativ, Corolla Cross, Yaris Cross, Prius 2023, Fortuner, Estima, Space Wagon, Lancer EX, Pajero Sport, XForce, Triton, Everest, Swift, ORA Good Cat, Civic FK, Accord, Yaris hatchback, ZS, Lumin, NETA X and Omoda C5 EV: modelled for CarOps in Blender.
 
 Road surface: Clean Asphalt, Poly Haven, CC0
 Reflections on the cars: Narrow Moonlit Road, Poly Haven, CC0
