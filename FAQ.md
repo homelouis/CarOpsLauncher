@@ -283,8 +283,16 @@ Versions after v2026.12.29.1425 show these steps with buttons. Some units leave 
 ### The music card says "Nothing playing" (ยังไม่ได้เล่นเพลง) while music plays
 
 1. Settings > System > Music control (ตั้งค่า > ระบบ > ควบคุมเพลง) must say Allowed. If not, tap Allow and turn on CarOps.
-2. Settings > Music (ตั้งค่า > เพลง): choose Auto (อัตโนมัติ), or the app that is playing. With one app chosen, the card ignores all others.
+2. Settings > Choose apps (ตั้งค่า > เลือกแอป), music card: choose Auto (อัตโนมัติ), or the app that is playing. With one app chosen, the card ignores all others.
 3. The radio, AUX and some phone-link apps may not tell Android what is playing. Then the card cannot show it.
+
+### Music does not go on by itself when the car starts
+
+1. Turn on Settings > Driving and care > Play music when the car starts (ตั้งค่า > ขับขี่และดูแลรถ > เล่นเพลงเมื่อสตาร์ทรถ). It is off at first. If it says Allow (เปิดสิทธิ์), allow music control first.
+2. Play something once in the music app you want. CarOps goes on with that app. Or choose one for the music card in Settings > Choose apps (ตั้งค่า > เลือกแอป).
+3. Streaming apps need internet, so the first song can take about a minute after a cold start.
+4. CarOps leaves the sound alone if another app, such as the radio, already plays.
+5. Some music apps or units do not allow a start in the background. Then tap the name of the song to open the app.
 
 ### Volume or brightness does not change
 

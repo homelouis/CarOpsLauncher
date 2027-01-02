@@ -126,7 +126,7 @@ The metal icons were drawn for CarOps. If you prefer plain lines, switch in Sett
 ## Also on the screen
 
 - **The real Google Maps app**, Waze or another map app, live inside the home screen. No API key.
-- **Music from any app**, such as Spotify or YouTube Music, with cover art, volume and mute.
+- **Music from any app**, such as Spotify or YouTube Music, with cover art, volume and mute. If you like, it goes on by itself when the car starts, without the music app covering the screen.
 - **Your apps** in a bar you arrange yourself, with large buttons. The map and music cards can use any app too.
 - **Weather** for where you are.
 - **Brightness, glass and car settings** one tap away in Shortcuts.

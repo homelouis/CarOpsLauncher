@@ -47,7 +47,8 @@ final class Theme {
             new Theme("dial", "rings", Lang.t("หน้าปัดกลาง", "Centre dial"), "map 28 8 330 664,gauge 378 8 494 544,clock 892 8 330 150,weather 892 178 330 120,music 892 318 330 234,dock 378 572 844 100"),
             new Theme("music", "bars", Lang.t("เพลงนำ", "Music first"), "map 28 8 330 544,~music 392 348 542 204,gauge 968 8 254 262,clock 968 290 254 262,dock 28 572 1194 100"),
             new Theme("minimal", "glow", Lang.t("โล่ง", "Minimal"), "map 28 8 500 664,~gauge 570 42 620 360,~music 570 432 620 110,~dock 548 572 674 100"),
-            new Theme("now", "gauge", Lang.t("ดั้งเดิม", "Classic"), "map 28 8 330 664,clock 378 8 412 128,weather 810 8 412 128,gauge 378 156 420 396,music 818 156 404 396,dock 378 572 844 100")};
+            new Theme("now", "gauge", Lang.t("ดั้งเดิม", "Classic"), "map 28 8 330 664,clock 378 8 412 128,weather 810 8 412 128,gauge 378 156 420 396,music 818 156 404 396,dock 378 572 844 100"),
+            new Theme("info", "plain", Lang.t("ข้อมูล", "Information"), "gauge 28 8 384 262,clock 432 8 386 121,weather 432 149 386 121,fuel 838 8 384 262,music 28 290 384 262,car 432 290 386 262,roads 838 290 384 262,dock 28 572 1194 100")}; // No map. Shown only with Trip.
 
     final String id, background, name;
     final List<Box> boxes = new ArrayList<>();
@@ -69,6 +70,7 @@ final class Theme {
             case "dial": all = "map 24 8 752 -584,gauge 24 -564 400 420,clock 444 -564 332 166,music 444 -378 332 234,dock 24 -124 752 100"; break;
             case "music": all = "map 24 8 752 -770,clock 24 -750 366 200,gauge 410 -750 366 200,~music 100 -348 600 204,dock 24 -124 752 100"; break;
             case "minimal": all = "map 24 8 752 -634,~gauge 90 -614 620 350,~music 50 -254 700 110,~dock 24 -124 752 100"; break;
+            case "info": all = "clock 24 8 366 150,weather 410 8 366 150,gauge 24 178 366 262,car 410 178 366 262,fuel 24 460 366 -394,roads 410 460 366 -394,music 24 -374 752 230,dock 24 -124 752 100"; break;
             default: all = "map 24 8 752 -628,clock 24 -608 366 128,weather 410 -608 366 128,gauge 24 -460 366 316,music 410 -460 366 316,dock 24 -124 752 100";
         }
         List<Box> out = new ArrayList<>();
@@ -78,6 +80,7 @@ final class Theme {
 
     /** The same without the map: the other parts share its room. With a road, a wave or a clear picture behind them, some of it stays open. */
     List<Box> noMap(boolean tall, float high) {
+        if (id.equals("info")) return tall ? tall(high) : boxes;
         String all;
         switch (id) {
             case "road": all = tall ? "~gauge 24 -784 440 180,clock 476 -784 300 150,~music 40 -238 720 100,dock 24 -124 752 100" : "clock 892 8 330 150,music 892 178 330 374,dock 28 572 1194 100,~gauge 408 0 464 196"; break;
@@ -96,7 +99,7 @@ final class Theme {
 
     static Theme of(String id) {
         for (Theme t : ALL) if (t.id.equals(id)) return t;
-        return ALL[ALL.length - 1];
+        return of("now");
     }
 
     /** The speedometer that suits this theme. */
@@ -150,9 +153,10 @@ final class Theme {
                 if (size > 0) {
                     p.setTextSize(size * s);
                     c.drawText(b.part.equals("gauge") ? "60" : "10:24", r.centerX(), r.centerY() + size * s * .35f, p);
-                } else if (b.part.equals("map") && side.equals("obd")) { // Lines with a value at the end.
-                    float step = Math.min(70, b.h / 6) * s, span = r.width() * .62f, y = r.centerY() - 1.5f * step;
-                    for (int i = 0; i < 4; i++, y += step) {
+                } else if (b.part.equals("map") && (side.equals("obd") || side.equals("info")) || "fuel car roads".contains(b.part)) { // Lines with a value at the end.
+                    int lines = b.h < 300 ? 3 : 4;
+                    float step = Math.min(70, b.h / (lines + 1)) * s, span = r.width() * .62f, y = r.centerY() - (lines - 1) / 2f * step;
+                    for (int i = 0; i < lines; i++, y += step) {
                         p.setAlpha(90);
                         c.drawRoundRect(r.centerX() - span / 2, y - 7 * s, r.centerX() + span * .1f, y + 7 * s, 7 * s, 7 * s, p);
                         p.setAlpha(255);
