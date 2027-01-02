@@ -77,6 +77,7 @@ import java.util.function.IntConsumer;
 public class MainActivity extends Activity {
     private static final long SKIP_MS = 24 * 3_600_000L;
     private static final int PICK_PHOTO = 1, ASK_LOCATION = 2, ASK_BLUETOOTH = 3, ASK_HOME = 4, SLOTS = 6;
+    private static final float MAP_MOST = 470;
     private static final int MAP_SLOT = SLOTS, MUSIC_SLOT = SLOTS + 1; // Chosen on the same page as the app bar.
     private static final int MIN_SHARE = 30; // Percent. Narrower than this, map apps hide their buttons.
     private static final int DRIVE_MS = 45_000;
@@ -1286,7 +1287,7 @@ public class MainActivity extends Activity {
         Runnable test = () -> { set("embed", true); go(HOME); dockMapSoon(); };
         switch (String.valueOf(windowResult())) {
             case "fit": return new Found(FINE, Lang.t(mapName() + " ขึ้นบนหน้าหลักได้ หน้าต่างตรงขนาด", mapName() + " can show on the home screen. The window fits"));
-            case "size": return new Found(HINT, Lang.t("จอวางหน้าต่างไม่ตรงการ์ด " + sizes + " แผนที่จึงเปิดเต็มจอ", "The unit puts windows beside the card " + sizes + ", so the map opens full screen"), again, test);
+            case "off": return new Found(HINT, Lang.t("หน้าต่างของจอนี้ไม่พอดีการ์ด " + sizes + " แผนที่จึงเปิดเต็มจอ", "This unit's windows do not fit the card " + sizes + ", so the map opens full screen"), again, test);
             case "cover": return new Found(HINT, Lang.t("จอย่อแอปได้ แต่ไม่ใช่หน้าต่างจริง " + sizes + " แผนที่จึงเปิดเต็มจอ", "The unit makes apps smaller, but not as real windows " + sizes + ", so the map opens full screen"), again, test);
             case "full": return new Found(HINT, Lang.t("เปิดโหมดหน้าต่างไว้ แต่จอยังเปิดแอปเต็มจอ รีสตาร์ทจอแล้วลองใหม่", "Window mode is on, but the unit still opens apps full screen. Restart the unit and try again"), again, test);
             default: return new Found(HINT, Lang.t("ยังไม่ได้ลองหน้าต่างของจอนี้", "Windows are not tested on this unit yet"), Lang.t("ทดสอบ", "Test"), test);
@@ -2089,7 +2090,8 @@ public class MainActivity extends Activity {
         LinearLayout all = box(false);
         all.setPadding(px(28), px(8), px(28), px(24));
         float spare = Math.max(0, root.getWidth() / look.u - 1250); // On a long screen the map gets more than half of it, not all for the music.
-        all.addView(sideCard(330 + spare * .6f, 664), size(Math.round(330 + spare * .6f), -1, 0));
+        float side = Math.max(330 + spare * .6f, mapNeeds());
+        all.addView(sideCard(side, 664), size(Math.round(side), -1, 0));
         gap(all, 20);
 
         LinearLayout right = box(true);
@@ -2099,7 +2101,8 @@ public class MainActivity extends Activity {
         time.setPadding(px(28), 0, px(28), 0);
         backdrop.applyGlass(time, 30, 0);
         clock = text("", 84, look.ink, false);
-        dateLine = dateWeather = monthShort = false;
+        dateLine = dateWeather = false;
+        monthShort = side - spare * .6f > 380 && prefs.getBoolean("wx", true);
         dateDust = !prefs.getBoolean("wx", true);
         date = text("", 21, look.ink, false);
         date.setSingleLine(false);
@@ -2144,7 +2147,7 @@ public class MainActivity extends Activity {
         FrameLayout all = new FrameLayout(this);
         boolean tall = upright();
         float high = root.getHeight() / look.u, kx = tall ? 1 : root.getWidth() / look.u / 1250, ky = tall ? 1 : high / 696;
-        List<Theme.Box> boxes = mapSide().equals("off") ? theme.noMap(tall, high) : tall ? theme.tall(high) : theme.boxes;
+        List<Theme.Box> boxes = mapSide().equals("off") ? theme.noMap(tall, high) : tall ? theme.tall(high) : theme.mapAtLeast(mapNeeds() / kx);
         boolean weather = false;
         float barTop = 0, grow = 0;
         for (Theme.Box b : boxes) {
@@ -4572,11 +4575,12 @@ public class MainActivity extends Activity {
 
     private boolean canDock() { return windowsAllowed() && windowFits() && !mapFails && mapInCard(); }
 
-    /** fit: a window of the right size. size: a window somewhere else. cover: smaller, yet a full-screen app to Android. full: no window. null: not known. */
+    /** fit: a window of the right size. off: a window somewhere else. cover: smaller, yet a full-screen app to Android. full: no window. null: not known. */
     private String windowResult() {
         if (prefs.getBoolean("mapStays", false)) return "fit"; // The map itself has been there.
         String[] p = prefs.getString("winTest", "").split("[|]");
         if (p.length < 4 || !p[0].equals(system())) return null;
+        if (p[1].equals("size")) return null; // From an older version: look again.
         return p[1].equals("fit") || p[2].equals("" + boot()) ? p[1] : null; // A restart can change a bad answer.
     }
 
@@ -4593,6 +4597,20 @@ public class MainActivity extends Activity {
     private boolean windowFits() {
         String r = windowResult();
         return r == null || r.equals("fit");
+    }
+
+    /** Android makes no window narrower than this, whatever we ask for. */
+    private int windowMin() {
+        android.content.res.Resources r = android.content.res.Resources.getSystem();
+        int id = r.getIdentifier("default_minimal_size_resizable_task", "dimen", "android");
+        int min = id != 0 ? r.getDimensionPixelSize(id) : Math.round(220 * r.getDisplayMetrics().density);
+        return Math.max(min, prefs.getInt("winMin", 0)) + 2; // For rounding.
+    }
+
+    /** The width of the map card, in design units, that such a window needs. 0 if there is no window, or if the other parts would become too narrow. */
+    private float mapNeeds() {
+        float need = canDock() ? windowMin() / look.u + 25 : 0;
+        return need > MAP_MOST ? 0 : need;
     }
 
     private void testWindow(Rect card) {
@@ -4617,8 +4635,15 @@ public class MainActivity extends Activity {
             }
             int slack = Math.max(24, at.width() / 12);
             boolean whole = got.width() >= root.getWidth() * .95f && got.height() >= root.getHeight() * .9f;
-            boolean fits = Math.abs(got.left - at.left) <= slack && Math.abs(got.top - at.top) <= slack && Math.abs(got.right - at.right) <= slack && Math.abs(got.bottom - at.bottom) <= slack;
-            String r = window ? fits ? "fit" : "size" : whole ? "full" : "cover";
+            boolean there = Math.abs(got.left - at.left) <= slack && Math.abs(got.top - at.top) <= slack && Math.abs(got.bottom - at.bottom) <= slack;
+            int right = at.left + Math.max(at.width(), windowMin());
+            boolean fits = there && Math.abs(got.right - right) <= slack && right <= card.right + 14;
+            if (window && there && !fits && got.width() > windowMin() && got.width() < root.getWidth() / 2) { // This unit wants windows wider still. Give it a wider card and look again.
+                prefs.edit().putInt("winMin", got.width()).apply();
+                build();
+                return;
+            }
+            String r = window ? fits ? "fit" : "off" : whole ? "full" : "cover"; // Up to 2027.01.02.1125 "off" was "size", also for a window that was only a little too wide.
             Log.i("CarOps", "window test: " + r + ", asked " + at.toShortString() + ", got " + got.toShortString());
             if (!r.equals("fit") && ++windowTries < 2) { dockMapSoon(); return; } // Once more, to be sure.
             prefs.edit().putString("winTest", system() + "|" + r + "|" + boot() + "|" + spot(at) + " > " + spot(got)).apply();

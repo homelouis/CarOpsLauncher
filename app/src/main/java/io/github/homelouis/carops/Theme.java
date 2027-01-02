@@ -29,6 +29,15 @@ final class Theme {
             if (h < 0) h += high - y;
         }
 
+        private Box(Box b, float x, float w) {
+            part = b.part;
+            bare = b.bare;
+            y = b.y;
+            h = b.h;
+            this.x = x;
+            this.w = w;
+        }
+
         Box(String s) {
             String[] a = s.trim().split(" ");
             bare = a[0].startsWith("~");
@@ -58,6 +67,17 @@ final class Theme {
         this.background = background;
         this.name = name;
         for (String s : layout.split(",")) boxes.add(new Box(s));
+    }
+
+    /** With a map of at least this width. What lies beside it moves together to make room. */
+    List<Box> mapAtLeast(float wide) {
+        Box map = null;
+        for (Box b : boxes) if (b.part.equals("map")) map = b;
+        if (map == null || map.w >= wide) return boxes;
+        float from = map.x + map.w, shrink = (1222 - map.x - wide) / (1222 - from);
+        List<Box> out = new ArrayList<>();
+        for (Box b : boxes) out.add(b == map ? new Box(b, b.x, wide) : b.x < from ? b : new Box(b, 1222 - (1222 - b.x) * shrink, b.w * shrink));
+        return out;
     }
 
     /** For an upright screen of 800 units across. The map takes the height that the rest leaves. */
