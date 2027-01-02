@@ -41,15 +41,17 @@ final class Weather {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(10_000);
         c.setReadTimeout(10_000);
-        try (InputStream in = c.getInputStream()) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] b = new byte[8192];
-            for (int n; (n = in.read(b)) > 0; ) {
-                out.write(b, 0, n);
-                if (out.size() > max) throw new IOException("Too large");
-            }
-            return out.toString("UTF-8");
-        } finally { c.disconnect(); }
+        try (InputStream in = c.getInputStream()) { return read(in, max); } finally { c.disconnect(); }
+    }
+
+    static String read(InputStream in, int max) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] b = new byte[8192];
+        for (int n; (n = in.read(b)) > 0; ) {
+            out.write(b, 0, n);
+            if (out.size() > max) throw new IOException("Too large");
+        }
+        return out.toString("UTF-8");
     }
 
     static String text(int code) {

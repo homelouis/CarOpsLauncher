@@ -264,6 +264,16 @@ A tap shows the next item. Press and hold to open the list. If an item is nearly
 - The colours follow the Thai index: up to 15 blue, 25 green, 37.5 yellow, 75 orange, above that red.
 - The Map first and Minimal themes have no clock or weather card, so the number shows only in Settings > Map and weather (ตั้งค่า > แผนที่และอากาศ), where it can also be turned off.
 
+### Where do fuel prices and road reports come from? (ราคาน้ำมันและถนนรอบรถ)
+
+Prices: the Energy Policy and Planning Office (สนพ.) and Bangchak, for Bangkok. Other provinces differ a little. Only Bangchak announces tomorrow's price. LPG is PTT's lowest and highest price. Road reports: the iTIC Foundation, within 10 km. They need internet and a location.
+
+- **"--" instead of a price:** the unit is offline, or this brand does not sell that fuel. Android 9 gets Bangchak and PTT only, and no LPG, because the office's site needs Android 10.
+- **No reports on a blocked road:** not everything is reported. An empty list does not mean a clear road.
+- **The wrong fuel, or an electric car:** Settings > Driving and care > The car runs on (ตั้งค่า > ขับขี่และดูแลรถ > รถใช้พลังงาน).
+- **Hide the button:** Settings > Map and weather > Energy and roads on the home screen (ตั้งค่า > แผนที่และอากาศ > พลังงานและถนนบนหน้าหลัก).
+- **No button at all:** it only shows in Thailand, that is with the unit set to Thai or to Bangkok time.
+
 ### The weather is missing
 
 It needs internet and a location. Check that the unit is online and that Settings > Map and weather > Show weather is on.

@@ -50,6 +50,9 @@ polyhaven.com
 
 Skies, clouds, trees and other backgrounds: made for CarOps, most of them with Z-Image Turbo.
 
+Road reports: iTIC Foundation (Intelligent Traffic Information Center), traffic.longdo.com/opendata, CC BY 4.0. Shortened for CarOps.
+Fuel prices: Energy Policy and Planning Office, Ministry of Energy, eppo.go.th; Bangchak; PTT Oil and Retail Business (on Android 9).
+
 Questions for reading values over OBD2, obd-cars.txt: OBDb project, github.com/OBDb, CC BY-SA 4.0. Shortened for CarOps, under the same licence.
 
 CarOps is not connected with the makers of any car shown.

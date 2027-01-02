@@ -1,11 +1,15 @@
 ## ไทย
-- เล่นเพลงต่อเองเมื่อสตาร์ทรถ: เพลงเล่นในการ์ดเพลงหน้าหลัก หน้าแอปเพลงไม่เด้งขึ้นมาบังจอ
-- เปิดได้ที่ ตั้งค่า > ขับขี่และดูแลรถ > เล่นเพลงเมื่อสตาร์ทรถ ต้องเปิดสิทธิ์ควบคุมเพลงก่อน
-- ถ้าแอปเพลงปิดอยู่ กดปุ่มเล่นในการ์ดเพลงก็เล่นได้เลย
-- บางแอปหรือบางจออาจไม่ยอมให้เล่นเอง ถ้าเพลงไม่ขึ้น ให้เปิดแอปเพลงหนึ่งครั้ง
+- ใหม่: ราคาน้ำมันวันนี้ 5 ยี่ห้อ และ LPG ดูได้จากปุ่มเดียวบนหน้าหลัก ถ้าบางจากประกาศปรับราคาพรุ่งนี้ จะบอกล่วงหน้า
+- กดครั้งเดียวเปิดแผนที่หาปั๊ม ปั๊ม LPG หรือที่ชาร์จ EV ใกล้รถ
+- อุบัติเหตุ ปิดถนน และซ่อมถนนในระยะ 10 กม. รอบรถ จุดแดงที่ปุ่มคือเพิ่งมีเหตุใกล้รถ
+- ธีมใหม่ "ข้อมูล" และเลือกให้แสดงข้อมูลนี้แทนแผนที่ได้
+- บอกแอปว่ารถใช้เบนซิน ดีเซล LPG หรือไฟฟ้า แอปจะแสดงให้ตรงกับรถ
+- ซ่อนปุ่มได้ที่ ตั้งค่า > แผนที่และอากาศ
 
 ## English
-- Music goes on by itself when you start the car. It plays in the music card, and the music app does not cover the screen
-- Turn it on in Settings > Driving and care > Play music when the car starts. Music control must be allowed first
-- If the music app is closed, the play button in the music card starts it in place
-- Some music apps or units may not allow this. If nothing plays, open the music app once
+- New for Thailand: today's fuel prices of 5 brands and LPG behind one button on the home screen, with tomorrow's price when Bangchak announces a change
+- One tap finds fuel stations, LPG stations or EV chargers near the car on the map
+- Accidents, closed roads and roadworks within 10 km. A red dot on the button means something just happened near you
+- A new Information theme, and the same information in place of the map if you like
+- Tell CarOps what your car runs on, and it shows what fits
+- Hide the button in Settings > Map and weather

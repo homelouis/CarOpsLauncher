@@ -1,6 +1,4 @@
 ﻿# Builds dist\carops-launcher.apk on the computer. The car is not needed.
-# -Preview also shows pages that still have made-up data. Releases never do.
-param([switch]$Preview)
 . "$PSScriptRoot\common.ps1"
 $bt = "$Sdk\build-tools\34.0.0"; $jar = "$Sdk\platforms\android-34\android.jar"
 if (-not (Test-Path "$bt\aapt2.exe") -or -not (Test-Path $jar)) { Stop-With 'ยังไม่มีเครื่องมือ ให้รัน 0-setup.cmd ก่อน' }
@@ -37,7 +35,6 @@ try {
         $level = if ($f.Extension -in '.webp', '.jpg') { 'NoCompression' } else { 'Optimal' }
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, 'assets/' + $f.FullName.Substring("$src\assets\".Length).Replace('\', '/'), $level)
     }
-    if ($Preview) { [void]$zip.CreateEntry('assets/preview') }
 } finally { $zip.Dispose() }
 Step 'align' "$bt\zipalign.exe" @('-f', '4', "$out\base.apk", "$out\aligned.apk")
 # Keep this key: Android only accepts updates signed with the same one.

@@ -36,11 +36,13 @@ final class Dust {
         return prefs.getBoolean("pm", true) && prefs.contains("pmValue") && Math.abs(System.currentTimeMillis() - prefs.getLong("pmTime", 0)) < Weather.KEEP_MS;
     }
 
+    static boolean nearThailand(Location at) { return at.getLatitude() > 5.4 && at.getLatitude() < 20.6 && at.getLongitude() > 97.2 && at.getLongitude() < 105.8; }
+
     /** Blocking: call it off the main thread. */
     static void fetch(SharedPreferences prefs, Location at) throws Exception {
         prefs.edit().putLong("pmTried", System.currentTimeMillis()).putFloat("pmLat", (float) at.getLatitude()).putFloat("pmLon", (float) at.getLongitude()).apply();
         double lat = at.getLatitude(), lon = at.getLongitude();
-        if (lat > 5.4 && lat < 20.6 && lon > 97.2 && lon < 105.8) { // Around Thailand.
+        if (nearThailand(at)) {
             try { if (station(prefs, at)) return; } catch (Exception e) { Log.w("CarOps", "dust stations", e); }
         }
         JSONArray hours = new JSONObject(Weather.get(String.format(Locale.US, "https://air-quality-api.open-meteo.com/v1/air-quality?latitude=%.2f&longitude=%.2f"

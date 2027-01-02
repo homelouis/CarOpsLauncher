@@ -184,6 +184,10 @@ public class MainActivity extends Activity {
     private int factRows;
     private TextView evBig, evCell; // How full the drive battery is, on Home and its pages.
     private boolean evKnown;
+    private final List<Runnable> tripFills = new ArrayList<>(); // Each fills one part with prices or road reports again.
+    private String tripSaid = "";
+    private long tripFilled;
+    private boolean tripBusy;
     private String factsSaid = "";
     private Care.Item picked; // Chosen by tapping the strip; null shows the one due soonest.
     private long pickedAt;
@@ -263,6 +267,7 @@ public class MainActivity extends Activity {
                     || "android.media.STREAM_MUTE_CHANGED_ACTION".equals(i.getAction())) { showVolume(); return; }
             if (isDark() != wasDark || mustUpdate() != updateShown || page == HOME && look != null && !wasDark && look.dark != darkPicture(background())) build(); else showTime();
             refreshWeather();
+            refreshTrip();
             checkUpdate(false);
         }
     };
@@ -577,6 +582,7 @@ public class MainActivity extends Activity {
         strip = null;
         facts = null;
         evBig = evCell = null;
+        tripFills.clear();
         factsSaid = "";
         shownOdo = odo();
         obdRow = null;
@@ -712,7 +718,7 @@ public class MainActivity extends Activity {
     /** One question a page. Asks only for what this unit does not have yet. */
     private void startGuide() {
         guideSteps.clear();
-        if (Trip.shown(this)) guideSteps.add("power");
+        if (Trip.shown()) guideSteps.add("power");
         guideSteps.add("side");
         if (!guideDone("home")) guideSteps.add("home");
         if (!guideDone("place")) guideSteps.add("place");
@@ -837,12 +843,12 @@ public class MainActivity extends Activity {
     /** What the home screen has on the map's side: map, obd (values from the car) or off. */
     private String mapSide() {
         String s = prefs.getString("mapSide", "map");
-        return s.equals("info") && !Trip.shown(this) ? "map" : s;
+        return s.equals("info") && !Trip.shown() ? "map" : s;
     }
 
     private Theme theme() {
         Theme t = Theme.of(prefs.getString("theme", "now"));
-        return t.id.equals("info") && !Trip.shown(this) ? Theme.of("now") : t;
+        return t.id.equals("info") && !Trip.shown() ? Theme.of("now") : t;
     }
 
     private boolean infoTheme() { return theme().id.equals("info"); }
@@ -1140,7 +1146,7 @@ public class MainActivity extends Activity {
         endRow(rows, R.drawable.ic_arrow, Lang.t("ตำแหน่ง", "Location"), guideDone("place") ? Lang.t("เปิดแล้ว", "On") : null, Lang.t("เปิด", "Turn on"), v -> openGuide("place"));
         endRow(rows, R.drawable.ic_map, Lang.t("แอปแผนที่", "Map app"), mapApp() == null ? null : mapName(), Lang.t("เลือก", "Choose"), v -> openGuide("map"));
         if (mapInCard()) endRow(rows, R.drawable.ic_split, Lang.t("แผนที่บนหน้าหลัก", "Map on the home screen"), windowsAllowed() ? Lang.t("เปิดแล้ว", "On") : windowsOn() ? Lang.t("รอรีสตาร์ทจอ", "After a restart") : null, Lang.t("เปิด", "Turn on"), v -> openGuide("window"));
-        if (Trip.shown(this)) {
+        if (Trip.shown()) {
             String runs = null;
             for (String[] p : powers) if (p[0].equals(power())) runs = p[1];
             endRow(rows, R.drawable.ic_fuel, Lang.t("รถใช้พลังงาน", "The car runs on"), runs, Lang.t("เลือก", "Choose"), v -> openGuide("power"));
@@ -1377,7 +1383,54 @@ public class MainActivity extends Activity {
 
     // ---- Fuel and road ----
 
-    /** Two looks at the way ahead: what fuel costs today and tomorrow, and where the road is blocked. Trip says why this is hidden. */
+    /** Looks for new prices and road reports while something shows them. */
+    private void refreshTrip() {
+        if (tripFills.isEmpty()) return;
+        showTrip();
+        if (tripBusy || !Trip.due(prefs)) return;
+        tripBusy = true;
+        new Thread(() -> { // Its own, for a slow site must not hold up the weather or the pictures.
+            try { Trip.fetch(prefs); } finally { runOnUiThread(() -> { tripBusy = false; showTrip(); }); }
+        }).start();
+    }
+
+    /** Fills the parts again when a price, a report or the way to it has changed, but not under a finger. */
+    private void showTrip() {
+        if (tripFills.isEmpty() || look == null || SystemClock.uptimeMillis() - touchedAt < 800 || SystemClock.elapsedRealtime() - tripFilled < 3000) return;
+        String said = tripState();
+        if (said.equals(tripSaid)) return;
+        tripSaid = said;
+        tripFilled = SystemClock.elapsedRealtime();
+        int at = page == TRIP && scroller != null ? scroller.getScrollY() : 0;
+        for (Runnable r : new ArrayList<>(tripFills)) r.run();
+        if (at > 0 && scroller != null) { ScrollView s = scroller; s.post(() -> s.scrollTo(0, at)); }
+    }
+
+    private String tripState() {
+        StringBuilder s = new StringBuilder(roadNote());
+        for (Trip.Fuel f : Trip.fuels(prefs)) s.append(f.price).append(f.change);
+        for (Trip.Trouble t : troubles()) s.append(t.name).append(t.place).append(Trip.km(t.km)).append(Math.round(t.angle / 10));
+        return s.toString();
+    }
+
+    /** Fills l now, and again when something changes. */
+    private void filled(LinearLayout l, Runnable fill) {
+        fill.run();
+        if (tripFills.isEmpty()) { tripSaid = tripState(); handler.post(this::refreshTrip); }
+        tripFills.add(() -> { l.removeAllViews(); fill.run(); });
+    }
+
+    /** Why there is no road report to show, or nothing when there is one. */
+    private String roadNote() {
+        android.location.Location at = drive.where();
+        if (!drive.allowed()) return Lang.t("ยังไม่ได้เปิดตำแหน่ง", "Location is off");
+        if (at == null) return Lang.t("รอตำแหน่งรถจาก GPS", "Waiting for GPS");
+        if (!Dust.nearThailand(at)) return Lang.t("มีข้อมูลเฉพาะในไทย", "Reports are for Thailand only");
+        if (!Trip.roadsKnown()) return Trip.roadsFailed() ? Lang.t("โหลดไม่ได้ ตรวจอินเทอร์เน็ต", "No answer. Check the internet") : Lang.t("กำลังโหลด", "Loading");
+        return troubles().length == 0 ? Lang.t("ยังไม่มีรายงานเหตุใกล้รถ", "Nothing reported near the car") : ""; // Not "all clear": few accidents reach the list.
+    }
+
+    /** What fuel costs today and tomorrow, and where the road near the car is blocked. */
     private void tripPage(LinearLayout sheet) {
         boolean tall = upright();
         LinearLayout head = header(sheet, "");
@@ -1387,14 +1440,13 @@ public class MainActivity extends Activity {
         segment(tabs, Lang.t("ถนนรอบรถ", "Roads nearby"), roadTab, true, v -> { roadTab = true; build(); });
         head.addView(tabs, 0, size(400, 68, 0));
         head.addView(new Space(this), 1, size(0, 1, 1));
-        head.addView(text(ev() && !roadTab ? "" : Lang.t("ข้อมูลตัวอย่าง", "Sample data"), 20, look.dim, false), 2);
-        head.addView(new Space(this), 3, size(24, 1, 0));
         LinearLayout body = box(tall), left = box(true), card = box(true);
         left.setBackground(round(look.dark ? 0x1AFFFFFF : 0xFFE6EFF6, 36));
         left.setPadding(px(28), px(28), px(28), px(28));
         card.setPadding(px(28), px(10), px(28), px(10));
         backdrop.applyGlass(card, 30, 0);
-        if (roadTab) roads(left, card); else if (ev()) chargers(left, card); else fuels(left, card);
+        if (!roadTab && ev()) chargers(left, card);
+        else filled(left, () -> { card.removeAllViews(); if (roadTab) roads(left, card); else fuels(left, card); });
         body.addView(left, tall ? size(-1, 0, 1) : size(400, -1, 0));
         gap(body, 28);
         body.addView(card, tall ? size(-1, 0, 1.3f) : size(0, -1, 1));
@@ -1402,18 +1454,12 @@ public class MainActivity extends Activity {
     }
 
     private void fuels(LinearLayout left, LinearLayout card) {
-        String brand = prefs.getString("fuelBrand", "bcp"), mine = prefs.getString("fuel", "g95");
-        Trip.Fuel[] all = Trip.fuels(brand);
-        Trip.Fuel now = Trip.fuel(all, mine);
+        List<Trip.Fuel> all = Trip.fuels(prefs);
+        Trip.Fuel now = Trip.mine(prefs, all);
         left.addView(text(now.name, 24, look.dim, false));
-        LinearLayout price = box(false);
-        price.setGravity(Gravity.BOTTOM);
-        price.addView(text(baht(now.today), 84, look.ink, true));
-        TextView unit = text(Lang.t("บาท", "baht"), 22, look.dim, false);
-        unit.setPadding(px(10), 0, 0, px(15));
-        price.addView(unit);
-        left.addView(price);
-        tomorrow(left, now);
+        left.addView(price(now, 84, look.dim));
+        gap(left, 4);
+        tomorrow(left, now, all);
         left.addView(new Space(this), size(1, 0, 1));
         View line = new View(this);
         line.setBackgroundColor(look.line);
@@ -1421,22 +1467,16 @@ public class MainActivity extends Activity {
         gap(left, 22);
         left.addView(text(Lang.t("หาปั๊มใกล้รถ", "Stations near the car"), 20, look.dim, false));
         gap(left, 4);
-        LinearLayout at = box(false);
-        at.setGravity(Gravity.CENTER_VERTICAL);
-        at.addView(text(Trip.station(brand, now), 27, look.ink, true), size(0, -2, 1));
-        left.addView(at, size(-1, -2, 0));
+        left.addView(text(Trip.station(prefs, now), 27, look.ink, true), size(-1, -2, 0));
         gap(left, 18);
-        left.addView(mapButton(Trip.search(brand, now)), size(-1, 72, 0));
+        left.addView(mapButton(Trip.search(prefs, now)), size(-1, 72, 0));
 
-        LinearLayout top = box(false);
-        top.setGravity(Gravity.CENTER_VERTICAL);
-        top.addView(segments("fuelBrand", "bcp", true, "bcp", Lang.t("บางจาก", "Bangchak"), "or", Lang.t("ปตท.", "PTT")), size(260, 60, 0));
-        top.addView(new Space(this), size(0, 1, 1));
-        top.addView(column(Lang.t("วันนี้", "Today"), 20, look.dim, false), size(120, -2, 0));
-        top.addView(column(Lang.t("พรุ่งนี้", "Tomorrow"), 20, look.dim, false), size(150, -2, 0));
-        LinearLayout.LayoutParams tp = size(-1, 84, 0);
-        tp.rightMargin = px(18);
-        card.addView(top, tp);
+        LinearLayout brands = segmentBox();
+        String mine = Trip.brand(prefs)[0];
+        for (String[] b : Trip.brands()) segment(brands, b[2], b[0].equals(mine), true, v -> set("fuelBrand", b[0]));
+        LinearLayout.LayoutParams tp = size(-1, 60, 0);
+        tp.setMargins(0, px(10), 0, px(10));
+        card.addView(brands, tp);
         LinearLayout list = box(true);
         for (Trip.Fuel f : all) {
             boolean on = f == now;
@@ -1446,12 +1486,36 @@ public class MainActivity extends Activity {
             press(r, on ? look.soft : 0, 22, v -> set("fuel", f.id));
             r.setSelected(on);
             r.addView(text(f.name, 24, look.ink, on), size(0, -2, 1));
-            r.addView(column(baht(f.today), 26, look.ink, true), size(120, -2, 0));
-            int c = f.known() ? f.change() : 0;
-            r.addView(column(!f.known() ? "--" : c == 0 ? Lang.t("เท่าเดิม", "Same") : (c < 0 ? Lang.t("ลง ", "Down ") : Lang.t("ขึ้น ", "Up ")) + baht(Math.abs(c) / 100f), 21, c == 0 ? look.dim : c < 0 ? look.accent : look.warn, false), size(150, -2, 0));
-            list.addView(r, size(-1, 65, 0));
+            if (Trip.tells(prefs) && f.change != 0) {
+                r.addView(text(step(f), 20, f.change < 0 ? look.accent : look.warn, false));
+                gap(r, 20);
+            }
+            r.addView(text(f.price, 26, look.ink, true));
+            list.addView(r, size(-1, 61, 0));
+        }
+        if (all.isEmpty()) {
+            TextView none = text(Lang.t("รอราคาจากอินเทอร์เน็ต", "Waiting for prices from the internet"), 24, look.ink, false);
+            none.setGravity(Gravity.CENTER);
+            list.addView(none, size(-1, 300, 0));
         }
         card.addView(scroll(list), size(-1, 0, 1));
+        TextView by = text(Lang.t("บาทต่อลิตร ราคากรุงเทพฯ จาก สนพ. และบางจาก", "Baht a litre in Bangkok. From EPPO and Bangchak").replace(Lang.t("สนพ.", "EPPO"), Build.VERSION.SDK_INT < 29 ? Lang.t("โออาร์", "OR") : Lang.t("สนพ.", "EPPO")), 17, look.dim, false);
+        by.setPadding(px(18), px(6), 0, px(6));
+        card.addView(by);
+    }
+
+    private static String step(Trip.Fuel f) { return (f.change < 0 ? Lang.t("พรุ่งนี้ลง ", "Tomorrow down ") : Lang.t("พรุ่งนี้ขึ้น ", "Tomorrow up ")) + Trip.baht(Math.abs(f.change) / 100f); }
+
+    /** The figure large, the unit small beside it. */
+    private View price(Trip.Fuel f, int big, int quiet) {
+        if (f.range()) big = Math.round(big * .62f); // Two prices in the same width.
+        LinearLayout l = box(false);
+        l.setGravity(Gravity.BOTTOM);
+        l.addView(text(f.known() ? f.price : "--", big, look.ink, true));
+        TextView unit = text(Lang.t("บาท", "baht"), big > 70 ? 22 : 19, quiet, false);
+        unit.setPadding(px(9), 0, 0, px(big * .18f));
+        if (f.known()) l.addView(unit);
+        return l;
     }
 
     /** How full the drive battery is, from the OBD2 adapter. Without it, how to get that. */
@@ -1491,23 +1555,21 @@ public class MainActivity extends Activity {
         card.addView(scroll(list), size(-1, 0, 1));
     }
 
-    private static String baht(float v) { return String.format(Locale.US, "%.2f", v); }
-
-    private TextView column(String s, int size, int color, boolean strong) {
-        TextView t = text(s, size, color, strong);
-        t.setGravity(Gravity.END);
-        return t;
+    /** What changes tomorrow, and what that means for the driver. */
+    private void tomorrow(LinearLayout l, Trip.Fuel f, List<Trip.Fuel> all) {
+        boolean told = f.change != 0 && Trip.tells(prefs);
+        if (told) {
+            l.addView(text(step(f), 24, look.ink, true));
+            gap(l, 6);
+            l.addView(text(f.change < 0 ? Lang.t("รอเติมพรุ่งนี้ได้", "Worth waiting") : Lang.t("เติมวันนี้ดีกว่า", "Better fill up today"), 20, f.change < 0 ? look.accent : look.warn, false));
+        } else l.addView(text(below(f, all), 21, look.ink, false));
     }
 
-    /** What changes tomorrow, and what that means for the driver. */
-    private void tomorrow(LinearLayout l, Trip.Fuel f) {
-        int change = f.known() ? f.change() : 0;
-        l.addView(text(!f.known() ? Lang.t("ราคาพรุ่งนี้ยังไม่ประกาศ", "Tomorrow's price is not out yet") : change == 0 ? Lang.t("พรุ่งนี้ราคาเท่าเดิม", "Same price tomorrow")
-                : Lang.t("พรุ่งนี้ ", "Tomorrow ") + baht(f.tomorrow), 24, look.ink, true));
-        if (change == 0) return;
-        gap(l, 6);
-        l.addView(text(change < 0 ? Lang.t("ถูกลง ", "Down ") + baht(-change / 100f) + Lang.t(" รอเติมพรุ่งนี้ได้", ". Worth waiting") : Lang.t("แพงขึ้น ", "Up ") + baht(change / 100f) + Lang.t(" เติมวันนี้ดีกว่า", ". Better fill up today"),
-                20, change < 0 ? look.accent : look.warn, false));
+    /** One line under a price: what is announced, or since when it holds. */
+    private String below(Trip.Fuel f, List<Trip.Fuel> all) {
+        if (!f.known()) return all.isEmpty() ? Lang.t("รอราคาจากอินเทอร์เน็ต", "Waiting for prices") : Lang.t("ไม่มีราคา ", "No price for ") + f.name;
+        if (f.change == 0) return Trip.since(f);
+        return Trip.tells(prefs) ? step(f) : Lang.t("บางจาก", "Bangchak: ") + step(f).substring(0, 1).toLowerCase(Locale.ENGLISH) + step(f).substring(1);
     }
 
     private View mapButton(String what) {
@@ -1531,7 +1593,7 @@ public class MainActivity extends Activity {
         open(i.setPackage(null));
     }
 
-    private Trip.Trouble[] troubles() { return prefs.getBoolean("tripEmpty", false) ? new Trip.Trouble[0] : Trip.troubles(); } // Only to see the empty page.
+    private Trip.Trouble[] troubles() { return Trip.troubles(drive.where(), drive.facing); }
 
     private View trouble(Trip.Trouble t) {
         LinearLayout r = box(false);
@@ -1544,33 +1606,44 @@ public class MainActivity extends Activity {
         gap(r, 20);
         LinearLayout words = box(true);
         words.addView(text(t.name, 25, look.ink, true));
-        gap(words, 2);
-        words.addView(text(t.place, 20, look.dim, false));
+        if (!t.place.isEmpty()) {
+            gap(words, 2);
+            words.addView(text(t.place, 20, look.dim, false));
+        }
         r.addView(words, size(0, -2, 1));
         gap(r, 18);
         r.addView(text(Trip.km(t.km), 26, look.ink, true));
         return r;
     }
 
-    /** In the app bar: what my fuel costs today, and a red dot when something near the car blocks the road. */
+    /** In the app bar: what my fuel costs today, and a red dot when something has just happened near the car. */
     private View tripButton(int icon, int words) {
-        boolean bad = false;
-        for (Trip.Trouble t : troubles()) bad |= t.bad;
         boolean known = obd.known() && obd.charge.value() != Obd.NONE;
-        String price = ev() ? known ? obdText('S') : Lang.t("ที่ชาร์จ", "Chargers") : baht(Trip.fuel(Trip.fuels(prefs.getString("fuelBrand", "bcp")), prefs.getString("fuel", "g95")).today);
+        String price = ev() ? known ? obdText('S') : Lang.t("ที่ชาร์จ", "Chargers") : "";
         LinearLayout v = (LinearLayout) cell(symbol(ev() ? R.drawable.ic_ev : R.drawable.ic_fuel, look.ink), true, price, icon, words, look.ink);
-        v.setContentDescription(ev() ? price : Lang.t("น้ำมัน ", "Fuel ") + price);
         if (ev()) { evCell = (TextView) v.getChildAt(1); evKnown = known; }
-        if (bad) {
-            View sign = v.getChildAt(0);
-            GradientDrawable dot = new GradientDrawable();
-            dot.setShape(GradientDrawable.OVAL);
-            dot.setColor(look.warn);
-            int d = px(12);
-            sign.addOnLayoutChangeListener((x, l, t, r, b, ol, ot, or, ob) -> dot.setBounds(r - l - d, 0, r - l, d));
-            sign.getOverlay().add(dot);
-            v.setContentDescription(v.getContentDescription() + Lang.t(" มีเหตุใกล้รถ", ", trouble near the car"));
-        }
+        View sign = v.getChildAt(0);
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(look.warn);
+        int d = px(12);
+        sign.addOnLayoutChangeListener((x, l, t, r, b, ol, ot, or, ob) -> dot.setBounds(r - l - d, 0, r - l, d));
+        sign.getOverlay().add(dot);
+        boolean electric = ev();
+        Runnable fill = () -> {
+            boolean bad = false;
+            for (Trip.Trouble t : troubles()) bad |= t.bad && t.fresh; // A bridge that stays closed for years is no news.
+            dot.setAlpha(bad ? 255 : 0);
+            TextView name = (TextView) v.getChildAt(1);
+            if (!electric) {
+                Trip.Fuel f = Trip.mine(prefs, Trip.fuels(prefs));
+                name.setText(f.known() && !f.range() ? f.price : f.range() ? f.name : Lang.t("พลังงาน", "Energy"));
+            }
+            v.setContentDescription((electric ? "" : Lang.t("น้ำมัน ", "Fuel ")) + name.getText() + (bad ? Lang.t(" มีเหตุใกล้รถ", ", trouble near the car") : ""));
+        };
+        fill.run();
+        if (tripFills.isEmpty()) { tripSaid = tripState(); handler.post(this::refreshTrip); }
+        tripFills.add(fill);
         press(v, 0, 26, x -> {
             quick = !quick || !peek;
             peek = quick;
@@ -1619,10 +1692,7 @@ public class MainActivity extends Activity {
         l.setPadding(px(side), px(edge), px(side), px(edge));
         LinearLayout head = box(false);
         boolean car = part.equals("car");
-        Trip.Fuel[] all = Trip.fuels(prefs.getString("fuelBrand", "bcp"));
-        Trip.Fuel now = Trip.fuel(all, prefs.getString("fuel", "g95"));
-        head.addView(text(part.equals("fuel") ? ev() ? Lang.t("รถไฟฟ้า", "Electric car") : now.name : part.equals("roads") ? Lang.t("ถนนรอบรถ", "Roads nearby") : Lang.t("รถของฉัน", "My car"), 20, quiet(), false), size(0, -2, 1));
-        if (!car && !(ev() && part.equals("fuel"))) head.addView(text(Lang.t("ตัวอย่าง", "Sample"), 16, quiet(), false));
+        head.addView(text(part.equals("fuel") ? ev() ? Lang.t("รถไฟฟ้า", "Electric car") : Trip.mine(prefs, Trip.fuels(prefs)).name : part.equals("roads") ? Lang.t("ถนนรอบรถ", "Roads nearby") : Lang.t("รถของฉัน", "My car"), 20, quiet(), false), size(0, -2, 1));
         l.addView(head, size(-1, -2, 0));
         float room = h - 2 * edge - 26;
         press(l, 0, 24, v -> { if (car) go(CARE); else { roadTab = part.equals("roads"); go(TRIP); } });
@@ -1637,29 +1707,27 @@ public class MainActivity extends Activity {
             battery(l, room < 190 ? 52 : 62, quiet());
             l.addView(new Space(this), size(1, 0, 1));
             if (room >= 130) l.addView(near(Lang.t("ที่ชาร์จ EV", "EV chargers"), Trip.CHARGERS[0][1]), size(-1, -2, 0));
-        } else if (part.equals("fuel")) fuelBlock(l, now, all, room); else roadBlock(l, room);
+        } else {
+            LinearLayout in = box(true);
+            filled(in, () -> { if (part.equals("fuel")) fuelBlock(in, room); else roadBlock(in, room); });
+            l.addView(in, size(-1, 0, 1));
+        }
         return l;
     }
 
-    private void fuelBlock(LinearLayout l, Trip.Fuel now, Trip.Fuel[] all, float room) {
-        String brand = prefs.getString("fuelBrand", "bcp");
-        int change = now.known() ? now.change() : 0, big = room < 190 ? 52 : 62;
-        LinearLayout price = box(false);
-        price.setGravity(Gravity.BOTTOM);
-        price.addView(text(baht(now.today), big, look.ink, true));
-        TextView unit = text(Lang.t("บาท", "baht"), 19, quiet(), false);
-        unit.setPadding(px(8), 0, 0, px(big * .17f));
-        price.addView(unit);
-        l.addView(price);
-        l.addView(text(!now.known() ? Lang.t("พรุ่งนี้ยังไม่ประกาศ", "Tomorrow is not out yet") : change == 0 ? Lang.t("พรุ่งนี้เท่าเดิม", "Same tomorrow")
-                : (change < 0 ? Lang.t("พรุ่งนี้ลง ", "Tomorrow down ") : Lang.t("พรุ่งนี้ขึ้น ", "Tomorrow up ")) + baht(Math.abs(change) / 100f), 21, change == 0 ? quiet() : !calm() ? look.ink : change < 0 ? look.accent : look.warn, false));
+    private void fuelBlock(LinearLayout l, float room) {
+        List<Trip.Fuel> all = Trip.fuels(prefs);
+        Trip.Fuel now = Trip.mine(prefs, all);
+        l.addView(price(now, room < 190 ? 52 : 62, quiet()));
+        boolean told = now.change != 0 && Trip.tells(prefs);
+        l.addView(text(below(now, all), 21, !told ? quiet() : !calm() ? look.ink : now.change < 0 ? look.accent : look.warn, false));
         if (room > 430) { // Room for the other kinds as well.
             gap(l, 14);
-            int rows = (int) Math.min(all.length - 1, (room - 220) / 46);
-            for (Trip.Fuel f : all) if (f != now && rows-- > 0) l.addView(fact(f.name, baht(f.today), look.ink), size(-1, 46, 0));
+            int rows = (int) Math.min(all.size() - 1, (room - 220) / 46);
+            for (Trip.Fuel f : all) if (f != now && rows-- > 0) l.addView(fact(f.name, f.price, look.ink), size(-1, 46, 0));
         }
         l.addView(new Space(this), size(1, 0, 1));
-        if (room >= 150) l.addView(near(Trip.station(brand, now), Trip.search(brand, now)), size(-1, -2, 0));
+        if (room >= 150) l.addView(near(Trip.station(prefs, now), Trip.search(prefs, now)), size(-1, -2, 0));
     }
 
     /** One line that opens the map with the stations around the car. */
@@ -1677,6 +1745,7 @@ public class MainActivity extends Activity {
 
     private void roadBlock(LinearLayout l, float room) {
         Trip.Trouble[] all = troubles();
+        String note = roadNote();
         boolean view = room > 480, full = view || room > 280; // full: with the name of the road.
         if (view) {
             gap(l, 8);
@@ -1685,7 +1754,9 @@ public class MainActivity extends Activity {
         }
         gap(l, 8);
         if (all.length == 0) {
-            TextView none = text(Lang.t("ยังไม่มีรายงานเหตุ", "Nothing reported"), 22, look.ink, false);
+            TextView none = text(note, 21, look.ink, false);
+            none.setSingleLine(false);
+            none.setMaxLines(2);
             none.setGravity(view ? Gravity.CENTER : Gravity.CENTER_VERTICAL);
             l.addView(none, view ? size(-1, 80, 0) : size(-1, 0, 1));
             return;
@@ -1745,6 +1816,15 @@ public class MainActivity extends Activity {
         p.setClickable(true);
         p.setPadding(px(24), px(20), px(24), px(20));
         backdrop.applyGlass(p, 30, look.sheet | 0xF0000000);
+        if (!roadTab && ev()) fillPanel(p); else filled(p, () -> fillPanel(p));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(450), -2, (left() ? Gravity.START : Gravity.END) | Gravity.BOTTOM);
+        lp.setMargins(px(28), 0, px(28), px(140));
+        cover.addView(p, lp);
+        cover.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        return cover;
+    }
+
+    private void fillPanel(LinearLayout p) {
         LinearLayout head = box(false);
         LinearLayout tabs = segmentBox();
         segment(tabs, Lang.t("พลังงาน", "Energy"), !roadTab, true, v -> { roadTab = false; build(); });
@@ -1756,12 +1836,32 @@ public class MainActivity extends Activity {
         gap(p, roadTab ? 14 : 20);
         if (roadTab) {
             Trip.Trouble[] all = troubles();
-            for (Trip.Trouble t : all) p.addView(trouble(t), size(-1, 88, 0));
+            for (int i = 0; i < Math.min(3, all.length); i++) p.addView(trouble(all[i]), size(-1, 88, 0));
             if (all.length == 0) {
-                TextView none = text(Lang.t("ยังไม่มีรายงานเหตุใกล้รถ", "Nothing reported near the car"), 23, look.ink, false);
+                TextView none = text(roadNote(), 23, look.ink, false);
                 none.setGravity(Gravity.CENTER);
                 p.addView(none, size(-1, 140, 0));
             }
+        } else if (power().isEmpty()) { // Cars that were set up before this question existed.
+            p.addView(text(Lang.t("รถของคุณใช้พลังงานอะไร", "What does your car run on?"), 25, look.ink, true));
+            gap(p, 16);
+            for (int i = 0; i < powers.length; i += 2) {
+                if (i > 0) gap(p, 12);
+                LinearLayout line = box(false);
+                for (int k = i; k < i + 2; k++) {
+                    String[] w = powers[k];
+                    if (k > i) gap(line, 12);
+                    LinearLayout b = box(false);
+                    b.setGravity(Gravity.CENTER);
+                    press(b, look.soft, 24, v -> { usePower(w); build(); });
+                    b.addView(icon(POWER_ICONS[k], look.accent), size(36, 36, 0));
+                    gap(b, 12);
+                    b.addView(text(w[1], 23, look.ink, true));
+                    line.addView(b, size(0, 96, 1));
+                }
+                p.addView(line, size(-1, -2, 0));
+            }
+            return;
         } else if (ev()) {
             battery(p, 72, look.dim);
             gap(p, 22);
@@ -1775,14 +1875,11 @@ public class MainActivity extends Activity {
             at.addView(mapButton(Trip.CHARGERS[0][1]), size(196, 64, 0));
             p.addView(at, size(-1, -2, 0));
         } else {
-            String brand = prefs.getString("fuelBrand", "bcp");
-            Trip.Fuel now = Trip.fuel(Trip.fuels(brand), prefs.getString("fuel", "g95"));
-            LinearLayout top = box(false);
-            top.addView(text(now.name + Lang.t(" วันนี้", " today"), 21, look.dim, false), size(0, -2, 1));
-            top.addView(text(Lang.t("ข้อมูลตัวอย่าง", "Sample data"), 17, look.dim, false));
-            p.addView(top, size(-1, -2, 0));
-            p.addView(text(baht(now.today), 72, look.ink, true));
-            tomorrow(p, now);
+            List<Trip.Fuel> all = Trip.fuels(prefs);
+            Trip.Fuel now = Trip.mine(prefs, all);
+            p.addView(text(now.name + Lang.t(" วันนี้", " today"), 21, look.dim, false), size(-1, -2, 0));
+            p.addView(price(now, 72, look.dim));
+            tomorrow(p, now, all);
             gap(p, 18);
             View line = new View(this);
             line.setBackgroundColor(look.line);
@@ -1791,42 +1888,39 @@ public class MainActivity extends Activity {
             LinearLayout at = box(false);
             at.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout words = box(true);
-            words.addView(text(Trip.station(brand, now), 24, look.ink, true));
+            words.addView(text(Trip.station(prefs, now), 24, look.ink, true));
             gap(words, 2);
             words.addView(text(Lang.t("หาใกล้รถ", "Near the car"), 20, look.dim, false));
             at.addView(words, size(0, -2, 1));
-            at.addView(mapButton(Trip.search(brand, now)), size(196, 64, 0));
+            at.addView(mapButton(Trip.search(prefs, now)), size(196, 64, 0));
             p.addView(at, size(-1, -2, 0));
         }
         gap(p, 18);
         p.addView(pill(roadTab ? Lang.t("ดูรอบรถ", "See around the car") : ev() ? Lang.t("เลือกเครือข่าย", "Choose a network") : Lang.t("ดูทุกราคา", "All prices"), look.soft, look.ink, v -> go(TRIP)), size(-1, 60, 0));
         if (roadTab) {
             gap(p, 12);
-            TextView note = text(Lang.t("ข้อมูลตัวอย่าง", "Sample data"), 17, look.dim, false);
+            TextView note = text(source(), 17, look.dim, false);
             note.setGravity(Gravity.CENTER);
             p.addView(note);
         }
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(px(450), -2, (left() ? Gravity.START : Gravity.END) | Gravity.BOTTOM);
-        lp.setMargins(px(28), 0, px(28), px(140));
-        cover.addView(p, lp);
-        cover.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
-        return cover;
     }
+
+    private String source() { return Lang.t("ข้อมูลจากมูลนิธิ iTIC, CC BY 4.0", "Data: iTIC Foundation, CC BY 4.0") + (Trip.roadsKnown() ? Lang.t(" เมื่อ ", ", ") + Trip.roadsAt() : ""); }
 
     private void roads(LinearLayout left, LinearLayout card) {
         Trip.Trouble[] all = troubles();
         left.setGravity(Gravity.CENTER_HORIZONTAL);
         left.addView(new NearView(this, look, all), size(-1, 0, 1));
         gap(left, 14);
-        left.addView(text(all.length + Lang.t(" จุดรอบรถ", " nearby"), 32, look.ink, true), size(-2, -2, 0));
+        left.addView(text(all.length == 0 && !Trip.roadsKnown() ? "--" : all.length + Lang.t(" จุดรอบรถ", " nearby"), 32, look.ink, true), size(-2, -2, 0));
         gap(left, 6);
-        left.addView(text(Lang.t("ในระยะ " + Trip.RANGE + " กม.", "Within " + Trip.RANGE + " km"), 20, look.dim, false), size(-2, -2, 0));
+        left.addView(text(Lang.t("ในระยะ " + Trip.RANGE + " กม.", "Within " + Trip.RANGE + " km") + (Float.isNaN(drive.facing) ? Lang.t(" ด้านบนคือทิศเหนือ", ", north is up") : ""), 20, look.dim, false), size(-2, -2, 0));
         if (all.length == 0) {
             LinearLayout none = box(true);
             none.setGravity(Gravity.CENTER);
-            none.addView(text(Lang.t("ยังไม่มีรายงานเหตุใกล้รถ", "Nothing reported near the car"), 26, look.ink, true), size(-2, -2, 0)); // Not "all clear": few accidents reach the list.
+            none.addView(text(roadNote(), 26, look.ink, true), size(-2, -2, 0));
             gap(none, 8);
-            none.addView(text(Lang.t("บางเหตุอาจยังไม่ถูกแจ้งเข้าระบบ", "Some trouble may not have been reported yet"), 20, look.dim, false), size(-2, -2, 0));
+            if (Trip.roadsKnown() && drive.where() != null) none.addView(text(Lang.t("บางเหตุอาจยังไม่ถูกแจ้งเข้าระบบ", "Some trouble may not have been reported yet"), 20, look.dim, false), size(-2, -2, 0));
             card.addView(none, size(-1, 0, 1));
         } else {
             LinearLayout list = box(true);
@@ -1838,7 +1932,7 @@ public class MainActivity extends Activity {
             }
             card.addView(scroll(list), size(-1, 0, 1));
         }
-        TextView by = text(Lang.t("ข้อมูลจากมูลนิธิ iTIC, CC BY 4.0", "Data: iTIC Foundation, CC BY 4.0"), 18, look.dim, false);
+        TextView by = text(source(), 18, look.dim, false);
         by.setPadding(0, px(10), 0, px(10));
         card.addView(by);
     }
@@ -2592,7 +2686,7 @@ public class MainActivity extends Activity {
         cells.add(all);
         View screen = cell(symbol(R.drawable.ic_screen, look.ink), true, Lang.t("ทางลัด", "Shortcuts"), icon, words, look.ink);
         press(screen, 0, 26, v -> { quick = !quick || peek; peek = false; if (quick && panelOverMap()) coverMap(); build(); });
-        if (Trip.shown(this) && prefs.getBoolean("tripHome", true) && !infoHome()) cells.add(tripButton(icon, words));
+        if (Trip.shown() && prefs.getBoolean("tripHome", true) && !infoHome()) cells.add(tripButton(icon, words));
         cells.add(screen);
         if (left()) { cells.add(0, cells.remove(cells.size() - 2)); cells.add(0, cells.remove(cells.size() - 1)); } // Shortcuts and apps stay next to the driver.
         int each = (cells.size() + rows - 1) / rows;
@@ -2671,7 +2765,7 @@ public class MainActivity extends Activity {
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.addView(text(Lang.t("ฝั่งแผนที่", "Map side"), 20, look.ink, false), size(150, -2, 0));
         LinearLayout l = segmentBox();
-        String[] all = Trip.shown(this) ? new String[]{"map", Lang.t("แผนที่", "Map"), "info", Lang.t("ข้อมูล", "Info"), "obd", Lang.t("ค่ารถ", "Car"), "off", Lang.t("ซ่อน", "Hide")}
+        String[] all = Trip.shown() ? new String[]{"map", Lang.t("แผนที่", "Map"), "info", Lang.t("ข้อมูล", "Info"), "obd", Lang.t("ค่ารถ", "Car"), "off", Lang.t("ซ่อน", "Hide")}
                 : new String[]{"map", Lang.t("แผนที่", "Map"), "obd", Lang.t("ค่ารถ", "Car data"), "off", Lang.t("ซ่อน", "Hide")};
         for (int i = 0; i < all.length; i += 2) {
             String value = all[i];
@@ -3452,7 +3546,7 @@ public class MainActivity extends Activity {
                 LinearLayout drives = box(true);
                 c.addView(scroll(drives), size(-1, 0, 1));
                 c = drives;
-                if (Trip.shown(this)) {
+                if (Trip.shown()) {
                     LinearLayout kinds = segmentBox();
                     for (String[] p : powers) segment(kinds, p[1], p[0].equals(power()), false, v -> { usePower(p); build(); });
                     row(c, Lang.t("รถใช้พลังงาน", "The car runs on"), ev() ? Lang.t("แสดงแบตและที่ชาร์จ", "Shows battery and chargers") : Lang.t("แสดงราคาและปั๊มให้ตรงกับรถ", "Shows the right price and stations"), kinds, -2, 66);
@@ -3473,12 +3567,12 @@ public class MainActivity extends Activity {
             case "map":
                 row(c, Lang.t("แอปแผนที่", "Map app"), mapName(), pill(Lang.t("เลือกแอป", "Choose app"), look.soft, look.ink, v -> { slot = MAP_SLOT; section = "apps"; build(); }), -2, 64);
                 row(c, Lang.t("ฝั่งแผนที่บนหน้าหลัก", "The map's side of the home screen"), infoTheme() ? Lang.t("ธีมข้อมูลไม่มีฝั่งแผนที่", "The information theme has no map side") : mapSide().equals("info") ? Lang.t("พลังงานและเหตุบนถนน แผนที่เปิดเต็มจอ", "Energy and roads. The map opens full screen") : mapSide().equals("obd") ? Lang.t("แสดงค่าจากกล่อง OBD2 แผนที่เปิดเต็มจอ", "The map opens full screen") : mapSide().equals("off") ? Lang.t("ส่วนอื่นขยายแทน เปิดแผนที่ได้จากหน้าแอป", "Open the map from the apps page") : Lang.t("แสดงแผนที่ ค่าจากรถ หรือซ่อน", "Map, car data or nothing"),
-                        Trip.shown(this) ? segments("mapSide", "map", false, "map", Lang.t("แผนที่", "Map"), "info", Lang.t("ข้อมูล", "Info"), "obd", Lang.t("ค่ารถ", "Car"), "off", Lang.t("ซ่อน", "Hide"))
+                        Trip.shown() ? segments("mapSide", "map", false, "map", Lang.t("แผนที่", "Map"), "info", Lang.t("ข้อมูล", "Info"), "obd", Lang.t("ค่ารถ", "Car"), "off", Lang.t("ซ่อน", "Hide"))
                                 : segments("mapSide", "map", false, "map", Lang.t("แผนที่", "Map"), "obd", Lang.t("ค่าจากรถ OBD2", "Car data (OBD2)"), "off", Lang.t("ซ่อน", "Hide")), -2, 66);
                 if (mapSide().equals("map")) row(c, Lang.t("แสดงแผนที่ในการ์ด", "Show map in the card"), mapGone() ? Lang.t("เครื่องนี้ปิดหน้าต่างแผนที่เอง ปิดแล้วเปิดสวิตช์เพื่อลองใหม่", "This unit closes the map window. Turn off and on to try again") : windowsAllowed() && !windowFits() ? Lang.t("หน้าต่างของจอนี้ไม่พอดีการ์ด ดูเหตุผลที่ ระบบ > ตรวจเครื่อง", "Windows do not fit the card on this unit. See System > System check") : windowsAllowed() ? Lang.t("ถ้าปิด แผนที่จะเปิดเต็มจอเมื่อแตะการ์ด", "If off, tapping the card opens the map full screen") : Lang.t("เครื่องนี้ยังไม่ได้เปิดโหมดหน้าต่าง", "Window mode is off on this unit"),
                         windowsAllowed() ? toggle("embed") : pill(Lang.t("วิธีเปิด", "How to"), look.soft, look.ink, v -> help(false)), windowsAllowed() ? 104 : -2, windowsAllowed() ? 60 : 64);
                 row(c, Lang.t("แสดงอากาศ", "Show weather"), Lang.t("ส่งตำแหน่งโดยประมาณไปที่ Open-Meteo", "Sends your approximate location to Open-Meteo"), toggle("wx"), 104, 60);
-                if (Trip.shown(this)) row(c, Lang.t("พลังงานและถนนบนหน้าหลัก", "Energy and roads on the home screen"), Lang.t("ปุ่มในแถบแอป จุดแดงคือมีเหตุใกล้รถ", "A button in the app bar. A red dot means trouble near the car"), toggle("tripHome"), 104, 60);
+                if (Trip.shown()) row(c, Lang.t("พลังงานและถนนบนหน้าหลัก", "Energy and roads on the home screen"), Lang.t("ปุ่มในแถบแอป จุดแดงคือมีเหตุใกล้รถ", "A button in the app bar. A red dot means trouble near the car"), toggle("tripHome"), 104, 60);
                 row(c, Lang.t("แสดงค่าฝุ่น PM2.5", "Show PM2.5 dust"), Dust.known(prefs) ? Dust.value(prefs) + " " + Dust.text(prefs) + ", " + Dust.source(prefs) : Lang.t("เฉลี่ย 24 ชม. จากสถานีวัดของ Air4Thai ที่ใกล้รถที่สุด", "24-hour average from the nearest Air4Thai station"), toggle("pm"), 104, 60);
                 break;
             default:
@@ -3772,7 +3866,7 @@ public class MainActivity extends Activity {
             LinearLayout line = box(false);
             for (int i = 0; i < 4; i++) {
                 if (i > 0) gap(line, 16);
-                if (r * 4 + i >= Theme.ALL.length || Theme.ALL[r * 4 + i].id.equals("info") && !Trip.shown(this)) { line.addView(new Space(this), size(0, -1, 1)); continue; }
+                if (r * 4 + i >= Theme.ALL.length || Theme.ALL[r * 4 + i].id.equals("info") && !Trip.shown()) { line.addView(new Space(this), size(0, -1, 1)); continue; }
                 Theme t = Theme.ALL[r * 4 + i];
                 boolean on = t.id.equals(now);
                 LinearLayout item = box(true);
@@ -4896,6 +4990,7 @@ public class MainActivity extends Activity {
     private void showSpeed() {
         odoMoved();
         feed();
+        refreshTrip();
         int v = drive.speed;
         if (splitSpeed != null) {
             splitSpeed.setText((v < 0 ? "--" : String.valueOf(v)) + Lang.t(" กม./ชม.", " km/h"));

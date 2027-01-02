@@ -42,7 +42,7 @@ Give the map most of the screen, put a big clock over a live sky, or keep it min
 
 ![The first-start question about the steering wheel, then the home screen for each side](docs/side.gif)
 
-On the first start CarOps asks one question at a time: which side your steering wheel is on, your map and music apps, and the permissions it needs, with a button to the right settings page. Skip any of it, and open it again in Settings > System.
+On the first start CarOps asks one question at a time: which side your steering wheel is on, in Thailand also what your car runs on, your map and music apps, and the permissions it needs, with a button to the right settings page. Skip any of it, and open it again in Settings > System.
 
 ## Two apps side by side
 
@@ -92,6 +92,17 @@ The speedometer shows how long you have been driving, counted in seconds from wh
 See which way you are heading without looking at the map. The compass slides as the car turns, and layouts with a small speedometer show a needle in the corner instead.
 
 It uses the GPS heading, so it starts once you drive faster than about 5 km/h and keeps the last heading, dimmed, while you are stopped. Turn it off in Settings > Look. It is new and has only been tested in an emulator so far.
+
+## Fuel prices and road reports in Thailand
+
+One button in the app bar shows what your fuel costs today. Tap it for the rest, or show it all the time with the Information theme or in place of the map.
+
+- **Prices** of Bangchak, PTT, PT, Shell and Caltex, and of LPG. When Bangchak announces a change for tomorrow, you see it today.
+- **Stations and EV chargers near you** open as a search in your map app. Tell CarOps once whether the car runs on petrol, diesel, LPG or electricity.
+- **Accidents, closed roads and roadworks** within 10 km, placed around your car. A red dot on the button means something happened near you in the last day.
+- The battery level of an electric car needs an OBD2 adapter.
+
+Prices are for Bangkok and come from the [Energy Policy and Planning Office](https://www.eppo.go.th) and [Bangchak](https://www.bangchak.co.th). Road reports come from the [iTIC Foundation](https://traffic.longdo.com/opendata), CC BY 4.0. Not every accident is reported, so an empty list does not mean a clear road. Android 9 has prices of Bangchak and PTT only. Outside Thailand the button stays hidden.
 
 ## PM2.5 dust where you are
 
@@ -166,7 +177,7 @@ Every feature of CarOps is free. If you like it, you can buy the developer a cof
 
 ## Privacy
 
-CarOps sends your approximate location to [Open-Meteo](https://open-meteo.com) for the weather and for dust where no station is near, both of which you can turn off, and asks GitHub for updates. In Thailand it reads the list of stations from [Air4Thai](https://air4thai.pcd.go.th) without sending your location. It collects no usage statistics.
+CarOps sends your approximate location to [Open-Meteo](https://open-meteo.com) for the weather and for dust where no station is near, both of which you can turn off, and asks GitHub for updates. In Thailand it reads the list of stations from [Air4Thai](https://air4thai.pcd.go.th), and while the energy and road cards are on, fuel prices from EPPO and Bangchak (PTT's own service on Android 9) and road reports from iTIC without sending your location. It collects no usage statistics.
 
 ## For developers
 
